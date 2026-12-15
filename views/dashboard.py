@@ -124,9 +124,9 @@ class Dashboard(ctk.CTkFrame):
             row_i += 1
 
         if not ventas:
-            ctk.CTkLabel(rows_wrap, text="No hay ventas registradas aún",
+            ctk.CTkLabel(table, text="No hay ventas registradas aún",
                          text_color=COLORS["text_dim"],
-                         font=ctk.CTkFont(size=12)).pack(pady=30)
+                         font=ctk.CTkFont(size=12)).grid(row=1, column=0, columnspan=6, pady=30)
 
         # ═══════════════════════════════════════════════
         #  DERECHA — Top plataformas + Próximos a vencer
