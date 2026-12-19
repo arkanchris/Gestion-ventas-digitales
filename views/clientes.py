@@ -129,7 +129,8 @@ class ClientesView(ctk.CTkFrame):
         #  TABLA con columna de checkbox
         # ══════════════════════════════════════════════════════
         cols = ("sel", "factura", "cliente", "perfil", "telefono",
-                "plataforma", "vence", "dias", "estado", "precio")
+                "plataforma", "vence", "dias", "estado", "precio", "wa")
+        self._wa_col = "#" + str(cols.index("wa") + 1)   # id de columna en Tk
         anchors = {c: "center" for c in cols}
         anchors["cliente"] = "w"
         anchors["perfil"]  = "center"
@@ -140,15 +141,16 @@ class ClientesView(ctk.CTkFrame):
 
         col_cfg = {
             "sel":        ("☐",          34),
-            "factura":    ("#",           55),
-            "cliente":    ("Cliente",    145),
-            "perfil":     ("Perfil",      85),
-            "telefono":   ("Teléfono",   108),
-            "plataforma": ("Plataforma", 125),
-            "vence":      ("Vence",       95),
-            "dias":       ("Días",        62),
-            "estado":     ("Estado",     105),
-            "precio":     ("Precio",      85),
+            "factura":    ("#",           48),
+            "cliente":    ("Cliente",    128),
+            "perfil":     ("Perfil",      80),
+            "telefono":   ("Teléfono",   100),
+            "plataforma": ("Plataforma", 118),
+            "vence":      ("Vence",       88),
+            "dias":       ("Días",        74),
+            "estado":     ("Estado",      98),
+            "precio":     ("Precio",      76),
+            "wa":         ("WhatsApp",    92),
         }
         for c, (h, w) in col_cfg.items():
             self.tree.heading(c, text=h, anchor="center")
@@ -157,9 +159,11 @@ class ClientesView(ctk.CTkFrame):
         # Click en la fila alterna el checkbox
         self.tree.bind("<ButtonRelease-1>", self._on_click)
         self.tree.bind("<Double-1>",        self._on_double_click)
+        self.tree.bind("<Motion>",          self._on_motion)
 
         # Diccionario de IDs seleccionados: {iid: True/False}
         self._checked = {}
+        self._meta    = {}     # {iid: (estado_pago, días)} para colorear filas
 
     # ═══════════════════════════════════════════════════════════
     #  CARGA DE DATOS
@@ -183,9 +187,10 @@ class ClientesView(ctk.CTkFrame):
         prev = set(iid for iid, v in self._checked.items() if v)
 
         self._checked.clear()
+        self._meta.clear()
         self.tree.delete(*self.tree.get_children())
 
-        for v in ventas:
+        for i, v in enumerate(ventas):
             iid  = str(v["id"])
             days = days_remaining(v.get("fecha_vencimiento", ""))
             badge, _ = days_badge(days)
@@ -195,6 +200,7 @@ class ClientesView(ctk.CTkFrame):
             checked = iid in prev
             self._checked[iid] = checked
             chk_icon = "☑" if checked else "☐"
+            self._meta[iid] = (v["estado_pago"], days)
 
             self.tree.insert("", "end", iid=iid, values=(
                 chk_icon,
@@ -207,25 +213,79 @@ class ClientesView(ctk.CTkFrame):
                 badge,
                 estado_txt,
                 f"${v['precio_venta']:,.0f}",
+                "💬 Enviar",
             ))
+            self.tree.item(iid, tags=self._tags_for(iid))
 
-            # Color de fila si está seleccionada
-            if checked:
-                self.tree.item(iid, tags=("checked",))
-            else:
-                self.tree.item(iid, tags=())
-
-        # Colores para filas seleccionadas
+        # Colores: fila seleccionada / pendiente (ámbar) / vencida (rojo)
         self.tree.tag_configure("checked", background="#123044", foreground="#eaf6fb")
+        self.tree.tag_configure("pend",    foreground=COLORS["accent4"])
+        self.tree.tag_configure("venc",    foreground=COLORS["red"])
         self._update_sel_label()
 
     # ═══════════════════════════════════════════════════════════
     #  MANEJO DE CLICS — toggle checkbox
     # ═══════════════════════════════════════════════════════════
+    def _tags_for(self, iid):
+        """Tags de una fila: seleccionada, o franja alterna + color de estado."""
+        if self._checked.get(iid):
+            return ("checked",)
+        zebra = "evenrow" if self.tree.index(iid) % 2 == 0 else "oddrow"
+        estado, days = self._meta.get(iid, ("pagada", None))
+        if days is not None and days < 0:
+            return (zebra, "venc")
+        if estado != "pagada":
+            return (zebra, "pend")
+        return (zebra,)
+
+    def _on_motion(self, event):
+        """Cursor de mano al pasar sobre el botón de WhatsApp."""
+        row = self.tree.identify_row(event.y)
+        activo = bool(row) and self.tree.identify_column(event.x) == self._wa_col
+        self.tree.configure(cursor="hand2" if activo else "")
+
+    def _whatsapp(self, iid):
+        """Genera el PDF de la factura, lo copia y abre WhatsApp (sin chat)."""
+        # Se importa aquí (y no al inicio) para que, si falta algo, la app
+        # abra igual y muestre un mensaje claro en vez de no iniciar.
+        try:
+            from whatsapp import preparar_envio, ToastEnvio
+        except ImportError as e:
+            import sys
+            if getattr(sys, "frozen", False):
+                ayuda = ("Estás usando la versión compilada (.exe).\n"
+                         "Instala fpdf2 en el Python de desarrollo\n"
+                         "(python -m pip install fpdf2) y vuelve a compilar.")
+            else:
+                ayuda = ("Abre una terminal (CMD) y ejecuta este comando EXACTO,\n"
+                         "que instala la librería en el Python de esta aplicación:\n\n"
+                         f'"{sys.executable}" -m pip install fpdf2\n\n'
+                         "Luego cierra y abre la aplicación.")
+            messagebox.showerror(
+                "WhatsApp",
+                f"No se pudo cargar el módulo de WhatsApp:\n\n{e}\n\n{ayuda}\n\n"
+                "(Si el error dice 'whatsapp' o 'factura_pdf' en vez de 'fpdf',\n"
+                "esos archivos deben estar junto a main.py.)")
+            return
+        venta = self.db.get_venta_by_id(int(iid))
+        if not venta:
+            return
+        try:
+            res = preparar_envio(venta, self.db.get_config())
+        except Exception as e:
+            messagebox.showerror("WhatsApp",
+                                 f"No se pudo preparar la factura:\n\n{e}")
+            return
+        ToastEnvio(self, venta, res)
+
     def _on_click(self, event):
-        """Clic en cualquier celda → toggle el checkbox de esa fila."""
+        """Clic en una celda → toggle del checkbox, salvo en la columna
+        de WhatsApp, que abre el chat con la factura."""
         row = self.tree.identify_row(event.y)
         if not row:
+            return
+        if self.tree.identify_column(event.x) == self._wa_col:
+            self._whatsapp(row)
             return
         # Toggle
         current = self._checked.get(row, False)
@@ -236,18 +296,14 @@ class ClientesView(ctk.CTkFrame):
         vals[0] = "☑" if self._checked[row] else "☐"
         self.tree.item(row, values=vals)
 
-        # Color de fila
-        if self._checked[row]:
-            self.tree.item(row, tags=("checked",))
-        else:
-            self.tree.item(row, tags=())
+        self.tree.item(row, tags=self._tags_for(row))
 
         self._update_sel_label()
 
     def _on_double_click(self, event):
         """Doble clic → editar directamente."""
         row = self.tree.identify_row(event.y)
-        if row:
+        if row and self.tree.identify_column(event.x) != self._wa_col:
             self._editar_id(int(row))
 
     def _update_sel_label(self):
@@ -270,7 +326,7 @@ class ClientesView(ctk.CTkFrame):
             self._checked[iid] = True
             vals = list(self.tree.item(iid, "values"))
             vals[0] = "☑"
-            self.tree.item(iid, values=vals, tags=("checked",))
+            self.tree.item(iid, values=vals, tags=self._tags_for(iid))
         self._update_sel_label()
 
     def _deselect_all(self):
@@ -278,7 +334,7 @@ class ClientesView(ctk.CTkFrame):
             self._checked[iid] = False
             vals = list(self.tree.item(iid, "values"))
             vals[0] = "☐"
-            self.tree.item(iid, values=vals, tags=())
+            self.tree.item(iid, values=vals, tags=self._tags_for(iid))
         self._update_sel_label()
 
     # ═══════════════════════════════════════════════════════════
