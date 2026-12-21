@@ -1,10 +1,11 @@
 import sqlite3
 import os
 from datetime import datetime
+from db_clientes import ClientesMixin
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "streamcontrol.db")
 
-class Database:
+class Database(ClientesMixin):
     def __init__(self):
         self.path = DB_PATH
 
@@ -96,6 +97,7 @@ class Database:
                 "INSERT OR IGNORE INTO configuracion (clave,valor) VALUES (?,?)",
                 (k, v))
 
+        self._init_clientes(conn)
         conn.commit()
         conn.close()
 
@@ -179,17 +181,18 @@ class Database:
     def add_venta(self, data):
         conn    = self.get_conn()
         factura = self.next_factura()
+        cliente_id = data.get("cliente_id") or self.resolver_cliente(data["cliente"])
         conn.execute("""INSERT INTO ventas
             (numero_factura,cliente,perfil,telefono,plataforma_id,orden_compra,
              correo_usuario,proveedor_id,contrasena,pin,precio_venta,
-             fecha_activacion,fecha_vencimiento,notas,estado_pago,fecha_registro)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             fecha_activacion,fecha_vencimiento,notas,estado_pago,fecha_registro,cliente_id)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (factura, data["cliente"], data["perfil"], data["telefono"],
              data["plataforma_id"], data["orden_compra"], data["correo_usuario"],
              data["proveedor_id"], data["contrasena"], data["pin"],
              data["precio_venta"], data["fecha_activacion"],
              data["fecha_vencimiento"], data["notas"], data["estado_pago"],
-             datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+             datetime.now().strftime("%Y-%m-%d %H:%M:%S"), cliente_id))
         vid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
         conn.commit(); conn.close()
         return vid, factura
@@ -199,10 +202,15 @@ class Database:
         query = """SELECT v.*,
                           p.nombre      as plataforma_nombre,
                           p.imagen_path as plataforma_imagen,
-                          pr.nombre     as proveedor_nombre
+                          pr.nombre     as proveedor_nombre,
+                          cl.codigo     as cliente_codigo,
+                          rf.nombre     as referido_por,
+                          rf.codigo     as referido_por_codigo
                    FROM ventas v
                    LEFT JOIN plataformas p  ON v.plataforma_id = p.id
                    LEFT JOIN proveedores pr ON v.proveedor_id  = pr.id
+                   LEFT JOIN clientes cl    ON cl.id = v.cliente_id
+                   LEFT JOIN clientes rf    ON rf.id = cl.referido_por_id
                    WHERE 1=1"""
         params = []
         if filtros:
@@ -230,10 +238,15 @@ class Database:
         row  = conn.execute("""SELECT v.*,
                                       p.nombre      as plataforma_nombre,
                                       p.imagen_path as plataforma_imagen,
-                                      pr.nombre     as proveedor_nombre
+                                      pr.nombre     as proveedor_nombre,
+                                      cl.codigo     as cliente_codigo,
+                                      rf.nombre     as referido_por,
+                                      rf.codigo     as referido_por_codigo
                                FROM ventas v
                                LEFT JOIN plataformas p  ON v.plataforma_id=p.id
                                LEFT JOIN proveedores pr ON v.proveedor_id=pr.id
+                               LEFT JOIN clientes cl    ON cl.id=v.cliente_id
+                               LEFT JOIN clientes rf    ON rf.id=cl.referido_por_id
                                WHERE v.id=?""", (vid,)).fetchone()
         conn.close()
         return dict(row) if row else None
@@ -250,6 +263,9 @@ class Database:
              data["proveedor_id"], data["contrasena"], data["pin"],
              data["precio_venta"], data["fecha_activacion"],
              data["fecha_vencimiento"], data["notas"], data["estado_pago"], vid))
+        cid = data.get("cliente_id") or self.resolver_cliente(data["cliente"])
+        if cid:
+            conn.execute("UPDATE ventas SET cliente_id=? WHERE id=?", (cid, vid))
         conn.commit(); conn.close()
 
     def delete_venta(self, vid):

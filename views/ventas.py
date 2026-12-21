@@ -1,6 +1,7 @@
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox
+from cliente_ui import ClientePicker
 from widgets import (COLORS, card, title_label, primary_btn, secondary_btn,
                      entry_field, section_header, DateEntryWidget)
 from tirilla import generar_tirilla, generar_tirilla_multiple
@@ -75,7 +76,7 @@ class VentasView(ctk.CTkFrame):
         # Fila 1: Cliente + Teléfono (auto)
         r1 = _row(cf)
         _lbl(r1, "Cliente *", 0)
-        self.e_cliente = entry_field(r1, placeholder="Nombre del cliente")
+        self.e_cliente = ClientePicker(r1, self.db, placeholder="Escribe o busca el cliente (nombre, teléfono o ID)", libre=True)
         self.e_cliente.grid(row=0, column=1, sticky="ew", padx=(8, 20))
         _lbl(r1, "Teléfono", 2)
         self.e_telefono = entry_field(r1, placeholder="Se carga con el distribuidor")
@@ -581,7 +582,8 @@ class VentasView(ctk.CTkFrame):
         config = self.db.get_config()
         for item in self.items_multiple:
             data = {
-                "cliente": cliente, "perfil": item.get("perfil",""),
+                "cliente": cliente, "cliente_id": self.e_cliente.cliente_id,
+                "perfil": item.get("perfil",""),
                 "telefono": telefono, "plataforma_id": item["plataforma_id"],
                 "orden_compra": orden, "correo_usuario": item.get("correo_usuario",""),
                 "proveedor_id": prov_id, "contrasena": item.get("contrasena",""),
@@ -632,6 +634,7 @@ class VentasView(ctk.CTkFrame):
             messagebox.showerror("Error", "El precio debe ser un número."); return None
         return {
             "cliente":           self.e_cliente.get().strip(),
+            "cliente_id":        self.e_cliente.cliente_id,
             "perfil":            self.e_perfil.get().strip(),
             "telefono":          self.e_telefono.get().strip(),
             "plataforma_id":     plat_id,
@@ -663,7 +666,10 @@ class VentasView(ctk.CTkFrame):
             text_color=COLORS["accent4"])
 
         def _s(e, v): e.delete(0,"end"); e.insert(0, str(v or ""))
-        _s(self.e_cliente,  venta.get("cliente",""))
+        if venta.get("cliente_id"):
+            self.e_cliente.set_cliente(venta["cliente_id"])
+        else:
+            _s(self.e_cliente, venta.get("cliente",""))
         _s(self.e_telefono, venta.get("telefono",""))
         _s(self.e_orden,    venta.get("orden_compra",""))
 

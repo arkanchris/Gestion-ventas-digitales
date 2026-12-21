@@ -218,6 +218,9 @@ class _Doc:
         y = seccion(y, "Cliente")
         y = filas(y, [
             ("Cliente", valor("cliente")),
+            ("ID de cliente", valor("cliente_codigo")),
+            ("Referido", (("Sí — por " + valor("referido_por")) if valor("referido_por") else "No")
+                         if valor("cliente_codigo") else None),
             ("Orden de compra", valor("orden_compra")),
             ("Precio", None if tiene_dist else f"${float(v.get('precio_venta') or 0):,.0f}"),
         ])

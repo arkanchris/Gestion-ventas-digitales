@@ -15,6 +15,15 @@ def _img_to_b64(path):
     return f"data:image/{mime};base64,{b64}"
 
 
+def _info_cliente(venta):
+    """(ID de cliente, texto de referido) para mostrar en la factura."""
+    cod = str(venta.get("cliente_codigo") or "").strip() or None
+    if not cod:
+        return None, None
+    ref = str(venta.get("referido_por") or "").strip()
+    return cod, ("Sí — por " + ref) if ref else "No"
+
+
 def _fmt_date(d):
     if not d: return "—"
     try: return datetime.strptime(d, "%Y-%m-%d").strftime("%d/%m/%Y")
@@ -27,11 +36,14 @@ def _fmt_date(d):
 _LIBS = """
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 """
 
 _BASE_CSS = """
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#dde3ea;font-family:'Segoe UI',Arial,sans-serif;
+body{background:#dde3ea;font-family:'Inter','Segoe UI',Arial,sans-serif;
      display:flex;flex-direction:column;align-items:center;
      padding:24px 16px 60px;min-height:100vh}
 .action-bar{display:flex;gap:8px;margin-bottom:10px}
@@ -40,37 +52,37 @@ body{background:#dde3ea;font-family:'Segoe UI',Arial,sans-serif;
      font-weight:700;cursor:pointer;font-family:inherit;
      transition:opacity .15s;display:flex;align-items:center;gap:6px}
 .btn:hover{opacity:.87}
-.btn-pdf{background:#1d4ed8;color:white;flex:1}
-.btn-png{background:#065f46;color:white;flex:1}
+.btn-pdf{background:#0d7d7a;color:white;flex:1}
+.btn-png{background:#0d6b62;color:white;flex:1}
 .btn-close{background:#374151;color:white;width:42px;justify-content:center}
 .sp{display:none;width:15px;height:15px;border:2px solid rgba(255,255,255,.3);
     border-top-color:white;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.biz-header{background:#0b1d3a;padding:22px 20px 18px;text-align:center;border-bottom:2px dashed #1e3256}
+.biz-header{background:#0c1b24;padding:22px 20px 18px;text-align:center;border-bottom:2px dashed #1d3a44}
 .biz-logo-wrap{display:flex;justify-content:center;margin-bottom:6px}
 .biz-logo{max-height:110px;max-width:260px;object-fit:contain;border-radius:8px}
-.biz-name-text{font-size:20px;font-weight:800;color:#fff;letter-spacing:1px}
-.factura-badge{display:inline-block;background:rgba(29,111,216,.3);color:#93c5fd;
+.biz-name-text{font-size:20px;font-weight:800;color:#fff;letter-spacing:.5px;font-family:'Sora',sans-serif}
+.factura-badge{display:inline-block;background:rgba(29,111,216,.3);color:#c9befa;
     border:1px solid rgba(56,189,248,.45);border-radius:20px;padding:3px 14px;
     font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;margin-top:6px}
-.emision{font-size:10px;color:#3d5470;margin-top:4px}
+.emision{font-size:10px;color:#5a8a86;margin-top:4px}
 .section-title{font-size:10px;font-weight:700;text-transform:uppercase;
-    letter-spacing:1.5px;color:#1d6fd8;padding:10px 18px 3px}
+    letter-spacing:1.5px;color:#0d7d7a;padding:10px 18px 3px;font-family:'Sora',sans-serif}
 table.dt{width:100%;border-collapse:collapse}
 table.dt td{padding:7px 18px;font-size:12.5px;vertical-align:top}
 table.dt .lbl{color:#6b7280;font-weight:500;width:42%;white-space:nowrap}
 table.dt .val{color:#111827;font-weight:600;word-break:break-all}
-table.dt tr:nth-child(even) td{background:#f8faff}
+table.dt tr:nth-child(even) td{background:#f2faf9}
 .dashed{border-top:1px dashed #d1d5db;margin:3px 0}
 .dates-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:6px 14px 10px}
-.date-card{background:#f0f7ff;border:1px solid #bfdbfe;border-radius:8px;padding:8px 10px;text-align:center}
-.date-lbl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#6b8abf;margin-bottom:3px}
-.date-val{font-size:13px;font-weight:700;color:#0b1d3a}
+.date-card{background:#eefaf8;border:1px solid #bfe8e3;border-radius:8px;padding:8px 10px;text-align:center}
+.date-lbl{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#5a8a86;margin-bottom:3px}
+.date-val{font-size:13px;font-weight:700;color:#0c1b24}
 .nota-box{background:#fffbeb;border:1px dashed #fde68a;border-radius:6px;
     margin:3px 14px 8px;padding:8px 12px;font-size:12px;color:#92400e;line-height:1.5}
-.receipt-footer{background:#0b1d3a;padding:12px 18px;text-align:center;border-top:2px dashed #1e3256}
-.footer-biz{font-size:14px;font-weight:700;color:#fff;margin-bottom:2px}
-.footer-sub{font-size:11px;color:#3d5470}
+.receipt-footer{background:#0c1b24;padding:12px 18px;text-align:center;border-top:2px dashed #1d3a44}
+.footer-biz{font-size:14px;font-weight:700;color:#fff;margin-bottom:2px;font-family:'Sora',sans-serif;letter-spacing:.3px}
+.footer-sub{font-size:11px;color:#5a8a86}
 .cut-edge{height:14px;background:#dde3ea;position:relative;overflow:hidden}
 .cut-edge::before{content:'';position:absolute;top:-10px;left:-8px;right:-8px;height:22px;
     background:radial-gradient(circle at 9px 0,#dde3ea 9px,transparent 9px);background-size:18px 100%}
@@ -204,14 +216,14 @@ def generar_tirilla(venta, config):
 <style>{_BASE_CSS}
 .receipt{{width:360px;background:#fff;overflow:hidden;box-shadow:0 6px 28px rgba(0,0,0,.18)}}
 .receipt::before{{content:'';display:block;height:5px;
-  background:linear-gradient(90deg,#1d6fd8,#38bdf8,#22c55e,#38bdf8,#1d6fd8)}}
-.plat-block{{background:linear-gradient(135deg,#eff6ff,#e0f2fe);
-  border-bottom:1px dashed #bfdbfe;padding:12px 18px;display:flex;align-items:center;gap:12px}}
+  background:linear-gradient(90deg,#0d7d7a,#7c6bf0,#0d9488,#7c6bf0,#0d7d7a)}}
+.plat-block{{background:linear-gradient(135deg,#eefaf8,#dff5f2);
+  border-bottom:1px dashed #bfe8e3;padding:12px 18px;display:flex;align-items:center;gap:12px}}
 .plat-icon{{width:50px;height:50px;object-fit:contain;border-radius:10px;flex-shrink:0;
   background:white;padding:3px;box-shadow:0 2px 6px rgba(0,0,0,.1)}}
 .plat-emoji{{font-size:36px;flex-shrink:0;line-height:1}}
-.plat-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#6b8abf;margin-bottom:2px}}
-.plat-name{{font-size:16px;font-weight:800;color:#0b1d3a;line-height:1.2}}
+.plat-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#5a8a86;margin-bottom:2px}}
+.plat-name{{font-size:16px;font-weight:800;color:#0c1b24;line-height:1.2;font-family:'Sora',sans-serif}}
 .body{{padding:2px 0 6px}}
 .action-bar{{width:360px}}.cut-edge{{width:360px}}
 </style></head><body>
@@ -227,6 +239,8 @@ def generar_tirilla(venta, config):
     <div class="section-title">👤 Cliente</div>
     <table class="dt">
       {row("Cliente", v("cliente"))}
+      {row("ID de cliente", _info_cliente(venta)[0])}
+      {row("Referido", _info_cliente(venta)[1])}
       {row("Orden de compra", v("orden_compra"))}
       {precio_row}
     </table>{sep}
@@ -275,6 +289,11 @@ def generar_tirilla_multiple(ventas, cliente, telefono, config,
     logo_h        = _logo_html(logo_path, business_name)
     num_pedido    = ventas[0].get("numero_factura", "0")
     total         = sum(v.get("precio_venta", 0) for v in ventas)
+    _cod, _ref = _info_cliente(ventas[0])
+    _cli_extra = ""
+    if _cod:
+        _cli_extra = ('<div class="cli-orden">ID de cliente: <strong>' + _cod + '</strong></div>'
+                      '<div class="cli-orden">Referido: <strong>' + _ref + '</strong></div>')
 
     # Bloque de cada plataforma
     bloques = ""
@@ -363,30 +382,30 @@ def generar_tirilla_multiple(ventas, cliente, telefono, config,
 <style>{_BASE_CSS}
 .receipt{{width:360px;background:#fff;overflow:hidden;box-shadow:0 6px 28px rgba(0,0,0,.18)}}
 .receipt::before{{content:'';display:block;height:5px;
-  background:linear-gradient(90deg,#1d6fd8,#38bdf8,#22c55e,#f59e0b,#1d6fd8)}}
-.cliente-block{{background:#f0f7ff;border-bottom:1px dashed #bfdbfe;padding:12px 18px}}
-.cli-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#6b8abf;margin-bottom:3px}}
-.cli-name{{font-size:17px;font-weight:800;color:#0b1d3a}}
-.cli-orden{{font-size:12px;color:#1d6fd8;margin-top:3px;font-weight:600}}
+  background:linear-gradient(90deg,#0d7d7a,#7c6bf0,#0d9488,#d97706,#0d7d7a)}}
+.cliente-block{{background:#eefaf8;border-bottom:1px dashed #bfe8e3;padding:12px 18px}}
+.cli-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#5a8a86;margin-bottom:3px}}
+.cli-name{{font-size:17px;font-weight:800;color:#0c1b24;font-family:'Sora',sans-serif}}
+.cli-orden{{font-size:12px;color:#0d7d7a;margin-top:3px;font-weight:600}}
 .plat-section{{}}
 .plat-num{{font-size:9px;font-weight:700;text-transform:uppercase;
-  letter-spacing:1px;color:#f59e0b;padding:8px 18px 2px;background:#fffbeb}}
-.plat-block{{background:linear-gradient(135deg,#eff6ff,#e0f2fe);
-  border-bottom:1px dashed #bfdbfe;padding:10px 18px;display:flex;align-items:center;gap:12px}}
+  letter-spacing:1px;color:#d97706;padding:8px 18px 2px;background:#fffbeb}}
+.plat-block{{background:linear-gradient(135deg,#eefaf8,#dff5f2);
+  border-bottom:1px dashed #bfe8e3;padding:10px 18px;display:flex;align-items:center;gap:12px}}
 .plat-icon{{width:44px;height:44px;object-fit:contain;border-radius:8px;
   flex-shrink:0;background:white;padding:2px;box-shadow:0 2px 6px rgba(0,0,0,.1)}}
 .plat-emoji{{font-size:32px;flex-shrink:0;line-height:1}}
-.plat-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#6b8abf;margin-bottom:1px}}
-.plat-name{{font-size:15px;font-weight:800;color:#0b1d3a;line-height:1.2}}
-.plat-factura{{font-size:10px;color:#6b8abf;margin-top:2px}}
+.plat-label{{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#5a8a86;margin-bottom:1px}}
+.plat-name{{font-size:15px;font-weight:800;color:#0c1b24;line-height:1.2;font-family:'Sora',sans-serif}}
+.plat-factura{{font-size:10px;color:#5a8a86;margin-top:2px}}
 .body{{padding:2px 0 4px}}
-.plat-precio{{text-align:right;padding:4px 18px 8px;font-size:13px;color:#1d6fd8}}
-.sep-plat{{border-top:3px dashed #dbeafe;margin:0}}
-.total-band{{background:#0b1d3a;padding:14px 20px;
+.plat-precio{{text-align:right;padding:4px 18px 8px;font-size:13px;color:#0d7d7a}}
+.sep-plat{{border-top:3px dashed #d3f0ec;margin:0}}
+.total-band{{background:#0c1b24;padding:14px 20px;
   display:flex;justify-content:space-between;align-items:center}}
-.total-label{{font-size:12px;font-weight:700;color:#93c5fd}}
+.total-label{{font-size:12px;font-weight:700;color:#c9befa}}
 .total-qty{{font-size:11px;color:#4b6280;margin-top:2px}}
-.total-amount{{font-size:22px;font-weight:800;color:#ffffff}}
+.total-amount{{font-size:22px;font-weight:800;color:#ffffff;font-family:'Sora',sans-serif}}
 .action-bar{{width:360px}}.cut-edge{{width:360px}}
 </style></head><body>
 {_action_bar(file_name, "receipt")}
@@ -397,6 +416,7 @@ def generar_tirilla_multiple(ventas, cliente, telefono, config,
   <div class="cliente-block">
     <div class="cli-label">👤 Cliente</div>
     <div class="cli-name">{cliente}</div>
+    {_cli_extra}
     {'<div class="cli-orden">Orden de compra: <strong>' + str(orden_compra) + '</strong></div>' if orden_compra else ''}
   </div>
   {bloques}

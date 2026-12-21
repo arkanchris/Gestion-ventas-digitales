@@ -1,10 +1,42 @@
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox
-from widgets import (COLORS, card, title_label, primary_btn,
-                     danger_btn, secondary_btn, entry_field, build_treeview,
-                     days_remaining, days_badge)
+from tkinter import ttk
+from widgets import COLORS, entry_field, days_remaining
 from tirilla import generar_tirilla
+from views.dashboard import _dias, _fecha_corta, C_CARD, C_BORDER, C_ROW, C_TEXT, \
+    C_TEXT2, C_MUTED, C_OK, C_WARN, C_BAD
+
+FONT = "Segoe UI"
+
+
+def _f(size=13, bold=False):
+    return ctk.CTkFont(family=FONT, size=size, weight="bold" if bold else "normal")
+
+
+def _combo(parent, values, width, cmd):
+    return ctk.CTkComboBox(
+        parent, values=values, width=width, height=36, corner_radius=10,
+        fg_color=COLORS["input_bg"], border_color=C_BORDER, border_width=1,
+        button_color=COLORS["accent"], button_hover_color="#0b8482",
+        dropdown_fg_color=C_CARD, dropdown_hover_color=C_BORDER,
+        font=_f(13), dropdown_font=_f(13), text_color=C_TEXT, command=cmd)
+
+
+def _btn(parent, text, cmd, kind="ghost", width=None):
+    est = {
+        "primary": dict(fg_color=COLORS["accent"], hover_color="#0b8482",
+                        text_color="#04110f", border_width=0),
+        "ghost":   dict(fg_color="transparent", hover_color=C_BORDER,
+                        text_color=C_TEXT, border_width=1, border_color=C_BORDER),
+        "danger":  dict(fg_color="transparent", hover_color="#3a1f29",
+                        text_color=C_BAD, border_width=1, border_color="#5a2a37"),
+    }[kind]
+    kw = dict(text=text, command=cmd, height=36, corner_radius=10,
+              font=_f(13, True), **est)
+    if width:
+        kw["width"] = width
+    return ctk.CTkButton(parent, **kw)
 
 
 class ClientesView(ctk.CTkFrame):
@@ -15,146 +47,153 @@ class ClientesView(ctk.CTkFrame):
         self._build()
         self._load()
 
+    def _kpi(self, parent, titulo, color, col):
+        c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=14, height=74,
+                         border_width=1, border_color=C_BORDER)
+        c.pack_propagate(False)
+        c.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 0 if col == 3 else 6))
+        ctk.CTkFrame(c, width=4, fg_color=color, corner_radius=2).pack(
+            side="left", fill="y", padx=(10, 0), pady=12)
+        t = ctk.CTkFrame(c, fg_color="transparent")
+        t.pack(side="left", padx=14, pady=10)
+        ctk.CTkLabel(t, text=titulo, font=_f(12), text_color=C_MUTED, anchor="w").pack(anchor="w")
+        v = ctk.CTkLabel(t, text="0", font=_f(22, True), text_color=C_TEXT, anchor="w")
+        v.pack(anchor="w")
+        return v
+
     def _build(self):
-        # ── Header ──
+        # ── Encabezado ──
         hdr = ctk.CTkFrame(self, fg_color="transparent")
-        hdr.pack(fill="x", padx=24, pady=(24, 8))
-        title_label(hdr, "👥  Clientes y Ventas", size=22).pack(side="left")
-        primary_btn(hdr, "+ Nueva Venta",
-                    command=lambda: self.app.show_view("ventas")).pack(side="right")
+        hdr.pack(fill="x", padx=28, pady=(24, 4))
+        izq = ctk.CTkFrame(hdr, fg_color="transparent")
+        izq.pack(side="left")
+        ctk.CTkLabel(izq, text="Ventas", font=_f(28, True), text_color=C_TEXT,
+                     anchor="w").pack(anchor="w")
+        ctk.CTkLabel(izq, text="Historial de ventas, cobros y vencimientos",
+                     font=_f(14), text_color=C_TEXT2, anchor="w").pack(anchor="w")
+        _btn(hdr, "＋  Nueva venta", lambda: self.app.show_view("ventas"),
+             "primary", 150).pack(side="right", pady=6)
 
-        # ── Filtros ──
-        fbar = card(self)
-        fbar.pack(fill="x", padx=24, pady=(0, 4))
-        inner = ctk.CTkFrame(fbar, fg_color="transparent")
-        inner.pack(fill="x", padx=12, pady=10)
+        # ── Resumen rápido ──
+        kp = ctk.CTkFrame(self, fg_color="transparent")
+        kp.pack(fill="x", padx=28, pady=(10, 6))
+        for i in range(4):
+            kp.grid_columnconfigure(i, weight=1, uniform="k")
+        self.k_total = self._kpi(kp, "Ventas listadas", COLORS["accent2"], 0)
+        self.k_pend  = self._kpi(kp, "Pendientes de pago", C_WARN, 1)
+        self.k_venc  = self._kpi(kp, "Vencidas", C_BAD, 2)
+        self.k_valor = self._kpi(kp, "Valor listado", C_OK, 3)
 
-        ctk.CTkLabel(inner, text="🔍", font=ctk.CTkFont(size=16),
-                     text_color=COLORS["text_dim"]).pack(side="left", padx=(0, 4))
-        self.search_var = tk.StringVar()
-        entry_field(inner, placeholder="Buscar nombre, teléfono o correo...",
-                    width=240, textvariable=self.search_var
-                    ).pack(side="left", padx=(0, 10))
-        self.search_var.trace("w", lambda *a: self._load())
+        # ── Barra de herramientas (filtros + acciones) ──
+        bar = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=14,
+                           border_width=1, border_color=C_BORDER)
+        bar.pack(fill="x", padx=28, pady=(4, 8))
 
-        ctk.CTkLabel(inner, text="Plataforma:", text_color=COLORS["text_dim"],
-                     font=ctk.CTkFont(size=13)).pack(side="left", padx=(0, 4))
+        fila1 = ctk.CTkFrame(bar, fg_color="transparent")
+        fila1.pack(fill="x", padx=16, pady=(12, 6))
+        # (sin textvariable: así el texto de ayuda se muestra correctamente)
+        self.search_entry = entry_field(
+            fila1, placeholder="🔍  Buscar nombre, teléfono o correo…",
+            width=290, height=36, corner_radius=10, font=_f(13))
+        self.search_entry.pack(side="left", padx=(0, 14))
+        self.search_entry.bind("<KeyRelease>", lambda e: self._load())
+        entry = self.search_entry
+
+        class _Var:                      # mismo uso que antes: .get() / .set()
+            def get(self_): return entry.get()
+            def set(self_, v):
+                entry.delete(0, "end"); entry.insert(0, v)
+        self.search_var = _Var()
+
+        ctk.CTkLabel(fila1, text="Plataforma", font=_f(12), text_color=C_MUTED
+                     ).pack(side="left", padx=(0, 6))
         plataformas = self.db.get_plataformas(solo_activas=True)
         self.plat_filter_map = {"Todas": None}
         self.plat_filter_map.update({p["nombre"]: p["id"] for p in plataformas})
-        self.plat_filter = ctk.CTkComboBox(
-            inner, values=list(self.plat_filter_map.keys()),
-            width=150, height=34, corner_radius=8,
-            fg_color="#0a1620", border_color=COLORS["border"],
-            button_color=COLORS["accent"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-            command=lambda e: self._load())
+        self.plat_filter = _combo(fila1, list(self.plat_filter_map.keys()), 170,
+                                  lambda e: self._load())
         self.plat_filter.set("Todas")
-        self.plat_filter.pack(side="left", padx=(0, 10))
+        self.plat_filter.pack(side="left", padx=(0, 14))
 
-        ctk.CTkLabel(inner, text="Estado:", text_color=COLORS["text_dim"],
-                     font=ctk.CTkFont(size=13)).pack(side="left", padx=(0, 4))
-        self.estado_filter = ctk.CTkComboBox(
-            inner, values=["Todos", "pagada", "pendiente"],
-            width=120, height=34, corner_radius=8,
-            fg_color="#0a1620", border_color=COLORS["border"],
-            button_color=COLORS["accent"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-            command=lambda e: self._load())
+        ctk.CTkLabel(fila1, text="Estado", font=_f(12), text_color=C_MUTED
+                     ).pack(side="left", padx=(0, 6))
+        self.estado_filter = _combo(fila1, ["Todos", "pagada", "pendiente"], 130,
+                                    lambda e: self._load())
         self.estado_filter.set("Todos")
         self.estado_filter.pack(side="left")
 
-        self.count_label = ctk.CTkLabel(inner, text="",
-                                         text_color=COLORS["text_dim"],
-                                         font=ctk.CTkFont(size=12))
-        self.count_label.pack(side="right", padx=8)
+        self.count_label = ctk.CTkLabel(fila1, text="", text_color=C_MUTED, font=_f(12))
+        self.count_label.pack(side="right")
 
-        # ══════════════════════════════════════════════════════
-        #  BARRA DE ACCIONES — arriba de la tabla
-        # ══════════════════════════════════════════════════════
-        act_card = card(self)
-        act_card.pack(fill="x", padx=24, pady=(0, 4))
-        act = ctk.CTkFrame(act_card, fg_color="transparent")
-        act.pack(fill="x", padx=14, pady=8)
+        ctk.CTkFrame(bar, height=1, fg_color=C_BORDER).pack(fill="x", padx=16)
 
-        # Selección
-        ctk.CTkLabel(act, text="Selecciona:",
-                     font=ctk.CTkFont(size=11), text_color="#2c4a5c"
-                     ).pack(side="left", padx=(0, 6))
-
-        secondary_btn(act, "☑  Todas",
-                      command=self._select_all,
-                      height=32, width=90).pack(side="left", padx=(0, 4))
-
-        secondary_btn(act, "☐  Ninguna",
-                      command=self._deselect_all,
-                      height=32, width=90).pack(side="left", padx=(0, 14))
-
-        # Separador
-        ctk.CTkFrame(act, width=1, height=28,
-                     fg_color=COLORS["border"]).pack(side="left", padx=(0, 14))
-
-        # Acciones individuales
-        primary_btn(act, "✏️  Editar",
-                    command=self._editar,
-                    height=34, width=110).pack(side="left", padx=(0, 6))
-
-        ctk.CTkButton(
-            act, text="🧾  Generar Tirilla",
-            command=self._tirilla,
-            height=34, corner_radius=8, width=140,
-            fg_color="#0e6027", hover_color="#0b4d1f",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="white",
-        ).pack(side="left", padx=(0, 14))
-
-        # Separador
-        ctk.CTkFrame(act, width=1, height=28,
-                     fg_color=COLORS["border"]).pack(side="left", padx=(0, 14))
-
-        # Eliminar (individual o múltiple)
-        self.btn_eliminar = danger_btn(
-            act, "🗑  Eliminar seleccionados",
-            command=self._eliminar_seleccionados,
-            height=34)
+        fila2 = ctk.CTkFrame(bar, fg_color="transparent")
+        fila2.pack(fill="x", padx=16, pady=(8, 12))
+        _btn(fila2, "☑  Todas", self._select_all, "ghost", 100).pack(side="left", padx=(0, 6))
+        _btn(fila2, "☐  Ninguna", self._deselect_all, "ghost", 110).pack(side="left", padx=(0, 16))
+        _btn(fila2, "✏️  Editar", self._editar, "primary", 110).pack(side="left", padx=(0, 6))
+        _btn(fila2, "🧾  Generar tirilla", self._tirilla, "ghost", 160).pack(side="left", padx=(0, 16))
+        self.btn_eliminar = _btn(fila2, "🗑  Eliminar seleccionados",
+                                 self._eliminar_seleccionados, "danger")
         self.btn_eliminar.pack(side="left")
+        self.sel_label = ctk.CTkLabel(fila2, text="", font=_f(13, True),
+                                      text_color=COLORS["accent3"])
+        self.sel_label.pack(side="right", padx=4)
 
-        # Label de seleccionados
-        self.sel_label = ctk.CTkLabel(act, text="",
-                                       font=ctk.CTkFont(size=11, weight="bold"),
-                                       text_color=COLORS["accent2"])
-        self.sel_label.pack(side="right", padx=8)
+        # ── Pie con ayuda ──
+        ctk.CTkLabel(self, text="Clic en una fila para seleccionarla  ·  doble clic para editar  ·  "
+                                "💬 Enviar abre WhatsApp con la factura",
+                     font=_f(12), text_color=C_MUTED).pack(side="bottom", pady=(0, 10))
 
-        # ══════════════════════════════════════════════════════
-        #  TABLA con columna de checkbox
-        # ══════════════════════════════════════════════════════
+        # ── Tabla ──
         cols = ("sel", "factura", "cliente", "perfil", "telefono",
                 "plataforma", "vence", "dias", "estado", "precio", "wa")
         self._wa_col = "#" + str(cols.index("wa") + 1)   # id de columna en Tk
         anchors = {c: "center" for c in cols}
-        anchors["cliente"] = "w"
-        anchors["perfil"]  = "center"
+        anchors.update({"cliente": "w", "plataforma": "w", "precio": "e"})
 
-        table_frame, self.tree = build_treeview(
-            self, cols, heights=17, col_anchors=anchors)
-        table_frame.pack(fill="both", expand=True, padx=24, pady=(0, 14))
+        st = ttk.Style()
+        st.theme_use("clam")
+        st.configure("Ventas.Treeview", background=C_CARD, foreground=C_TEXT,
+                     fieldbackground=C_CARD, rowheight=46, font=(FONT, 11),
+                     borderwidth=0, bordercolor=C_CARD, lightcolor=C_CARD, darkcolor=C_CARD)
+        st.configure("Ventas.Treeview.Heading", font=(FONT, 10, "bold"),
+                     background=C_ROW, foreground=C_MUTED, borderwidth=0,
+                     relief="flat", padding=(6, 10))
+        st.map("Ventas.Treeview", background=[("selected", "#123044")],
+               foreground=[("selected", C_TEXT)])
+        st.map("Ventas.Treeview.Heading", background=[("active", C_ROW)])
+        st.layout("Ventas.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+
+        table_frame = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=14,
+                                   border_width=1, border_color=C_BORDER)
+        table_frame.pack(fill="both", expand=True, padx=28, pady=(0, 8))
+        self.tree = ttk.Treeview(table_frame, columns=cols, show="headings",
+                                 style="Ventas.Treeview", height=6, selectmode="none")
+        vsb = ttk.Scrollbar(table_frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=vsb.set)
+        vsb.pack(side="right", fill="y", padx=(0, 4), pady=6)
+        self.tree.pack(fill="both", expand=True, padx=6, pady=6)
+        self.tree.configure(takefocus=0)
+        self.tree.tag_configure("evenrow", background=C_CARD)
+        self.tree.tag_configure("oddrow", background="#142530")
 
         col_cfg = {
-            "sel":        ("☐",          34),
-            "factura":    ("#",           48),
-            "cliente":    ("Cliente",    128),
-            "perfil":     ("Perfil",      80),
-            "telefono":   ("Teléfono",   100),
-            "plataforma": ("Plataforma", 118),
-            "vence":      ("Vence",       88),
-            "dias":       ("Días",        74),
-            "estado":     ("Estado",      98),
-            "precio":     ("Precio",      76),
-            "wa":         ("WhatsApp",    92),
+            "sel":        ("☐",          36),
+            "factura":    ("#",           50),
+            "cliente":    ("CLIENTE",    140),
+            "perfil":     ("PERFIL",      90),
+            "telefono":   ("TELÉFONO",   104),
+            "plataforma": ("PLATAFORMA", 160),
+            "vence":      ("VENCE",       96),
+            "dias":       ("DÍAS",        70),
+            "estado":     ("ESTADO",     100),
+            "precio":     ("PRECIO",      84),
+            "wa":         ("WHATSAPP",    96),
         }
         for c, (h, w) in col_cfg.items():
-            self.tree.heading(c, text=h, anchor="center")
-            self.tree.column(c, width=w, minwidth=30)
+            self.tree.heading(c, text=h, anchor=anchors[c])
+            self.tree.column(c, width=w, minwidth=30, anchor=anchors[c])
 
         # Click en la fila alterna el checkbox
         self.tree.bind("<ButtonRelease-1>", self._on_click)
@@ -182,6 +221,12 @@ class ClientesView(ctk.CTkFrame):
 
         ventas = self.db.get_ventas(filtros)
         self.count_label.configure(text=f"{len(ventas)} registros")
+        self.k_total.configure(text=str(len(ventas)))
+        self.k_pend.configure(text=str(sum(1 for v in ventas if v["estado_pago"] != "pagada")))
+        self.k_venc.configure(text=str(sum(
+            1 for v in ventas
+            if (days_remaining(v.get("fecha_vencimiento", "")) or 0) < 0)))
+        self.k_valor.configure(text="${:,.0f}".format(sum(v["precio_venta"] or 0 for v in ventas)))
 
         # Preservar selección previa
         prev = set(iid for iid, v in self._checked.items() if v)
@@ -193,8 +238,8 @@ class ClientesView(ctk.CTkFrame):
         for i, v in enumerate(ventas):
             iid  = str(v["id"])
             days = days_remaining(v.get("fecha_vencimiento", ""))
-            badge, _ = days_badge(days)
-            estado_txt = "✅ Pagada" if v["estado_pago"] == "pagada" else "⏳ Pendiente"
+            badge, _ = _dias(days)
+            estado_txt = "Pagada" if v["estado_pago"] == "pagada" else "Pendiente"
 
             # Restaurar selección si estaba marcada
             checked = iid in prev
@@ -209,7 +254,7 @@ class ClientesView(ctk.CTkFrame):
                 v.get("perfil", ""),
                 v.get("telefono", ""),
                 v.get("plataforma_nombre", "—"),
-                v.get("fecha_vencimiento", "—"),
+                _fecha_corta(v.get("fecha_vencimiento", "")),
                 badge,
                 estado_txt,
                 f"${v['precio_venta']:,.0f}",
@@ -218,9 +263,9 @@ class ClientesView(ctk.CTkFrame):
             self.tree.item(iid, tags=self._tags_for(iid))
 
         # Colores: fila seleccionada / pendiente (ámbar) / vencida (rojo)
-        self.tree.tag_configure("checked", background="#123044", foreground="#eaf6fb")
-        self.tree.tag_configure("pend",    foreground=COLORS["accent4"])
-        self.tree.tag_configure("venc",    foreground=COLORS["red"])
+        self.tree.tag_configure("checked", background="#123044", foreground=C_TEXT)
+        self.tree.tag_configure("pend",    foreground=C_WARN)
+        self.tree.tag_configure("venc",    foreground=C_BAD)
         self._update_sel_label()
 
     # ═══════════════════════════════════════════════════════════

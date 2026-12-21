@@ -1,10 +1,11 @@
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox
-from widgets import (COLORS, card, title_label, primary_btn, secondary_btn,
-                     entry_field, build_treeview,
-                     days_remaining, days_badge, DateEntryWidget)
+from widgets import COLORS, days_remaining, DateEntryWidget
 from cuenta_cobro import generar_cuenta_cobro
+from cliente_ui import (boton, combo, encabezado, tabla, tile, habilitar_orden, _f,
+                        C_CARD, C_BORDER, C_MUTED, C_TEXT2, C_BAD, C_WARN)
+from views.dashboard import _dias, _fecha_corta
 
 
 class DeudasView(ctk.CTkFrame):
@@ -16,187 +17,88 @@ class DeudasView(ctk.CTkFrame):
         self._load()
 
     def _build(self):
-        # ── Header ──
-        hdr = ctk.CTkFrame(self, fg_color="transparent")
-        hdr.pack(fill="x", padx=24, pady=(20, 6))
-        title_label(hdr, "📋  Deudas — Distribuidores", size=22).pack(side="left")
+        encabezado(self, "Deudas", "Ventas pendientes de pago por distribuidor",
+                   boton(self, "📄  Generar cuenta de cobro", self._generar_cuenta_cobro,
+                         "primary", 220))
 
-        # ══════════════════════════════════════════════════════
-        #  1. CUENTA DE COBRO — siempre visible arriba
-        # ══════════════════════════════════════════════════════
-        cobro_card = ctk.CTkFrame(self, fg_color="#123044", corner_radius=12,
-                                   border_width=1, border_color="#0ea5a4")
-        cobro_card.pack(fill="x", padx=24, pady=(0, 4))
-        ci = ctk.CTkFrame(cobro_card, fg_color="transparent")
-        ci.pack(fill="x", padx=16, pady=8)
-        ctk.CTkLabel(ci, text="🧾  Cuenta de Cobro:",
-                     font=ctk.CTkFont(size=13, weight="bold"),
-                     text_color=COLORS["accent2"]).pack(side="left", padx=(0, 8))
-        ctk.CTkLabel(ci, text="Filtra por distribuidor y fechas → haz clic en Generar",
-                     font=ctk.CTkFont(size=12),
-                     text_color=COLORS["text_dim"]).pack(side="left")
-        ctk.CTkButton(ci, text="📄  Generar Cuenta de Cobro",
-                      command=self._generar_cuenta_cobro,
-                      height=34, corner_radius=8,
-                      fg_color="#0ea5a4", hover_color="#0b8482",
-                      font=ctk.CTkFont(size=13, weight="bold"),
-                      text_color="white").pack(side="right")
+        # ── Resumen ──
+        kp = ctk.CTkFrame(self, fg_color="transparent")
+        kp.pack(fill="x", padx=28, pady=(10, 6))
+        for i in range(3):
+            kp.grid_columnconfigure(i, weight=1, uniform="k")
+        self.k_cant = tile(kp, "⚠️", "Ventas pendientes", "0", C_WARN)
+        self.k_cant.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.k_total = tile(kp, "💰", "Total por cobrar", "$0", C_BAD)
+        self.k_total.grid(row=0, column=1, sticky="ew", padx=6)
+        self.k_dist = tile(kp, "🏭", "Distribuidores con deuda", "0", COLORS["accent2"])
+        self.k_dist.grid(row=0, column=2, sticky="ew", padx=(6, 0))
 
-        # ══════════════════════════════════════════════════════
-        #  2. BOTONES DE ACCIÓN — encima de la tabla
-        # ══════════════════════════════════════════════════════
-        act_card = card(self)
-        act_card.pack(fill="x", padx=24, pady=(0, 4))
-
-        # Fila 1 — venta individual
-        row1 = ctk.CTkFrame(act_card, fg_color="transparent")
-        row1.pack(fill="x", padx=14, pady=(10, 4))
-
-        ctk.CTkLabel(row1, text="📌 Venta individual:",
-                     font=ctk.CTkFont(size=12, weight="bold"),
-                     text_color=COLORS["text_dim"]).pack(side="left", padx=(0, 10))
-
-        ctk.CTkButton(
-            row1, text="✅  Marcar 1 seleccionada como Pagada",
-            command=self._marcar_pagada_una,
-            height=34, corner_radius=8,
-            fg_color="#4c3fa8", hover_color="#3c3186",
-            font=ctk.CTkFont(size=12, weight="bold"), text_color="white"
-        ).pack(side="left", padx=(0, 8))
-
-        secondary_btn(row1, "🔄  Actualizar",
-                      command=self._load, height=34).pack(side="left")
-
-        # Separador
-        ctk.CTkFrame(act_card, height=1,
-                     fg_color=COLORS["border"]).pack(fill="x", padx=14, pady=2)
-
-        # Fila 2 — pago por lote
-        row2 = ctk.CTkFrame(act_card, fg_color="transparent")
-        row2.pack(fill="x", padx=14, pady=(4, 10))
-
-        ctk.CTkLabel(row2, text="💳  Pago por lote:",
-                     font=ctk.CTkFont(size=12, weight="bold"),
-                     text_color=COLORS["accent2"]).pack(side="left", padx=(0, 10))
-
-        ctk.CTkLabel(row2,
-                     text="Filtra distribuidor + fechas → marca todo el lote como pagado de un clic",
-                     font=ctk.CTkFont(size=11),
-                     text_color="#2c4a5c").pack(side="left", padx=(0, 16))
-
-        ctk.CTkButton(
-            row2,
-            text="💰  MARCAR LOTE COMO PAGADO",
-            command=self._marcar_lote_pagado,
-            height=34, corner_radius=8,
-            fg_color="#b34cd1", hover_color="#8f3aac",
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color="white",
-        ).pack(side="right")
-
-        # ══════════════════════════════════════════════════════
-        #  3. RESUMEN
-        # ══════════════════════════════════════════════════════
-        self.summary_card = card(self)
-        self.summary_card.pack(fill="x", padx=24, pady=(0, 4))
-        self.sum_label = ctk.CTkLabel(
-            self.summary_card, text="",
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=COLORS["accent2"])
-        self.sum_label.pack(padx=16, pady=6)
-
-        # ══════════════════════════════════════════════════════
-        #  4. FILTROS
-        # ══════════════════════════════════════════════════════
-        fcard = card(self)
-        fcard.pack(fill="x", padx=24, pady=(0, 4))
-
+        # ── Filtros ──
+        fcard = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=14,
+                             border_width=1, border_color=C_BORDER)
+        fcard.pack(fill="x", padx=28, pady=(4, 8))
         f1 = ctk.CTkFrame(fcard, fg_color="transparent")
-        f1.pack(fill="x", padx=14, pady=(8, 4))
+        f1.pack(fill="x", padx=16, pady=(12, 6))
 
-        ctk.CTkLabel(f1, text="Distribuidor:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=100, anchor="w").pack(side="left")
-        distribuidores  = self.db.get_proveedores()
-        self.dist_map   = {"Todos": None}
+        def lbl(parent, t):
+            ctk.CTkLabel(parent, text=t, font=_f(12), text_color=C_MUTED
+                         ).pack(side="left", padx=(0, 6))
+
+        lbl(f1, "Distribuidor")
+        distribuidores = self.db.get_proveedores()
+        self.dist_map = {"Todos": None}
         self.dist_map.update({p["nombre"]: p["id"] for p in distribuidores})
-        self.dist_filter = ctk.CTkComboBox(
-            f1, values=list(self.dist_map.keys()),
-            width=200, height=34, corner_radius=8,
-            fg_color="#0a1620", border_color=COLORS["border"],
-            button_color=COLORS["accent"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-            command=lambda e: self._load())
+        self.dist_filter = combo(f1, list(self.dist_map.keys()), 200, lambda e: self._load())
         self.dist_filter.set("Todos")
-        self.dist_filter.pack(side="left", padx=(0, 20))
+        self.dist_filter.pack(side="left", padx=(0, 16))
 
-        ctk.CTkLabel(f1, text="Plataforma:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=80, anchor="w").pack(side="left")
-        plataformas   = self.db.get_plataformas()
+        lbl(f1, "Plataforma")
+        plataformas = self.db.get_plataformas()
         self.plat_map = {"Todas": None}
         self.plat_map.update({p["nombre"]: p["id"] for p in plataformas})
-        self.plat_filter = ctk.CTkComboBox(
-            f1, values=list(self.plat_map.keys()),
-            width=180, height=34, corner_radius=8,
-            fg_color="#0a1620", border_color=COLORS["border"],
-            button_color=COLORS["accent"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-            command=lambda e: self._load())
+        self.plat_filter = combo(f1, list(self.plat_map.keys()), 190, lambda e: self._load())
         self.plat_filter.set("Todas")
-        self.plat_filter.pack(side="left", padx=(0, 20))
+        self.plat_filter.pack(side="left")
 
-        self.count_label = ctk.CTkLabel(f1, text="",
-                                         font=ctk.CTkFont(size=12),
-                                         text_color=COLORS["text_dim"])
+        self.count_label = ctk.CTkLabel(f1, text="", font=_f(12), text_color=C_MUTED)
         self.count_label.pack(side="right")
 
         f2 = ctk.CTkFrame(fcard, fg_color="transparent")
-        f2.pack(fill="x", padx=14, pady=(0, 8))
+        f2.pack(fill="x", padx=16, pady=(0, 12))
+        lbl(f2, "Desde")
+        self.fecha_desde = DateEntryWidget(f2, width=120, height=36, corner_radius=10)
+        self.fecha_desde.pack(side="left", padx=(0, 16))
+        lbl(f2, "Hasta")
+        self.fecha_hasta = DateEntryWidget(f2, width=120, height=36, corner_radius=10)
+        self.fecha_hasta.pack(side="left", padx=(0, 16))
+        boton(f2, "🔍  Filtrar", self._load, "primary", 110).pack(side="left", padx=(0, 6))
+        boton(f2, "✕  Limpiar", self._limpiar_filtros, "ghost", 110).pack(side="left")
 
-        ctk.CTkLabel(f2, text="Desde:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=100, anchor="w").pack(side="left")
-        self.fecha_desde = DateEntryWidget(f2, width=120)
-        self.fecha_desde.pack(side="left", padx=(0, 20))
+        # ── Acciones (abajo) ──
+        act = ctk.CTkFrame(self, fg_color=C_CARD, corner_radius=14,
+                           border_width=1, border_color=C_BORDER)
+        act.pack(side="bottom", fill="x", padx=28, pady=(0, 14))
+        ai = ctk.CTkFrame(act, fg_color="transparent")
+        ai.pack(fill="x", padx=16, pady=12)
+        boton(ai, "✅  Marcar seleccionada como pagada", self._marcar_pagada_una,
+              "ghost", 270).pack(side="left", padx=(0, 6))
+        boton(ai, "🔄  Actualizar", self._load, "ghost", 130).pack(side="left")
+        boton(ai, "💰  Marcar lote como pagado", self._marcar_lote_pagado,
+              "primary", 230).pack(side="right")
+        ctk.CTkLabel(ai, text="Lote: elige distribuidor (y fechas) y márcalo de un clic",
+                     font=_f(12), text_color=C_MUTED).pack(side="right", padx=14)
 
-        ctk.CTkLabel(f2, text="Hasta:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=55, anchor="w").pack(side="left")
-        self.fecha_hasta = DateEntryWidget(f2, width=120)
-        self.fecha_hasta.pack(side="left", padx=(0, 20))
-
-        primary_btn(f2, "🔍  Filtrar",
-                    command=self._load, height=34, width=100).pack(side="left", padx=(0, 8))
-        secondary_btn(f2, "✕  Limpiar",
-                      command=self._limpiar_filtros, height=34, width=100).pack(side="left")
-
-        # ══════════════════════════════════════════════════════
-        #  5. TABLA — al final, ocupa el espacio restante
-        # ══════════════════════════════════════════════════════
-        cols = ("factura", "cliente", "telefono", "plataforma", "distribuidor",
-                "f_activacion", "f_vence", "dias", "precio")
-        anchors = {c: "center" for c in cols}
-        anchors["cliente"]      = "w"
-        anchors["distribuidor"] = "center"
-
-        tf, self.tree = build_treeview(self, cols, heights=14, col_anchors=anchors)
-        tf.pack(fill="both", expand=True, padx=24, pady=(0, 12))
-
-        col_cfg = {
-            "factura":      ("#",             55),
-            "cliente":      ("Cliente",       128),
-            "telefono":     ("Teléfono",      108),
-            "plataforma":   ("Plataforma",    118),
-            "distribuidor": ("Distribuidor",  130),
-            "f_activacion": ("F. Activación",  98),
-            "f_vence":      ("F. Vence",        98),
-            "dias":         ("Días rest.",      72),
-            "precio":       ("Precio",          82),
-        }
-        for c, (h, w) in col_cfg.items():
-            self.tree.heading(c, text=h)
-            self.tree.column(c, width=w)
+        # ── Tabla ──
+        cols = [("factura", "#", 55, "center"), ("cliente", "CLIENTE", 150, "w"),
+                ("telefono", "TELÉFONO", 110, "center"), ("plataforma", "PLATAFORMA", 160, "w"),
+                ("distribuidor", "DISTRIBUIDOR", 120, "center"),
+                ("f_activacion", "ACTIVACIÓN", 100, "center"), ("f_vence", "VENCE", 100, "center"),
+                ("dias", "DÍAS", 80, "center"), ("precio", "PRECIO", 90, "e")]
+        tf, self.tree = tabla(self, cols)
+        tf.pack(fill="both", expand=True, padx=28, pady=(0, 8))
+        self.tree.configure(selectmode="browse")
+        habilitar_orden(self.tree, [c[0] for c in cols])
+        self.tree.tag_configure("venc", foreground=C_BAD)
 
     # ═══════════════════════════════════════════════════════════
     #  DATOS
@@ -218,25 +120,30 @@ class DeudasView(ctk.CTkFrame):
     def _load(self, *_):
         deudas = self.db.get_ventas(self._get_filtros())
         total  = sum(d["precio_venta"] for d in deudas)
-        self.sum_label.configure(
-            text=f"⚠️  {len(deudas)} ventas pendientes  •  Total: ${total:,.0f}")
+        self.k_cant.valor_label.configure(text=str(len(deudas)))
+        self.k_total.valor_label.configure(text="${:,.0f}".format(total))
+        self.k_dist.valor_label.configure(
+            text=str(len({d.get("proveedor_nombre") for d in deudas if d.get("proveedor_nombre")})))
         self.count_label.configure(text=f"{len(deudas)} registros")
 
         self.tree.delete(*self.tree.get_children())
-        for d in deudas:
-            days  = days_remaining(d.get("fecha_vencimiento", ""))
-            badge, _ = days_badge(days)
+        for i, d in enumerate(deudas):
+            days = days_remaining(d.get("fecha_vencimiento", ""))
+            badge, _ = _dias(days)
+            tags = ["evenrow" if i % 2 == 0 else "oddrow"]
+            if days is not None and days < 0:
+                tags.append("venc")
             self.tree.insert("", "end", iid=str(d["id"]), values=(
                 f"#{d.get('numero_factura','—')}",
                 d["cliente"],
-                d.get("telefono", ""),
+                d.get("telefono", "") or "—",
                 d.get("plataforma_nombre", "—"),
-                d.get("proveedor_nombre", "—"),
-                d.get("fecha_activacion", "—"),
-                d.get("fecha_vencimiento", "—"),
+                d.get("proveedor_nombre") or "—",
+                _fecha_corta(d.get("fecha_activacion", "")),
+                _fecha_corta(d.get("fecha_vencimiento", "")),
                 badge,
                 f"${d['precio_venta']:,.0f}",
-            ))
+            ), tags=tuple(tags))
 
     def _limpiar_filtros(self):
         self.dist_filter.set("Todos")

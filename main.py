@@ -15,6 +15,8 @@ from views.reportes import ReportesView
 from views.configuracion import ConfiguracionView
 from views.deudas import DeudasView
 from views.reservas import ReservasView
+from views.directorio import DirectorioView
+from views.referidos import ReferidosView
 import os
 
 ctk.set_appearance_mode("dark")
@@ -82,7 +84,9 @@ class StreamControlApp(ctk.CTk):
         nav_items = [
             ("dashboard",    "🏠",  "Dashboard",         self.colors["accent3"]),
             ("ventas",       "💰",  "Nueva Venta",       self.colors["accent4"]),
-            ("clientes",     "👥",  "Clientes",          self.colors["accent2"]),
+            ("clientes",     "💳",  "Ventas",            self.colors["accent2"]),
+            ("directorio",   "👥",  "Clientes",          self.colors["accent3"]),
+            ("referidos",    "🎁",  "Referidos",         self.colors["accent4"]),
             ("deudas",       "📋",  "Deudas",            self.colors["red"]),
             ("plataformas",  "📺",  "Plataformas",       self.colors["accent"]),
             ("proveedores",  "🏭",  "Distribuidores",    self.colors["accent4"]),
@@ -170,6 +174,8 @@ class StreamControlApp(ctk.CTk):
             "dashboard":    Dashboard,
             "ventas":       VentasView,
             "clientes":     ClientesView,
+            "directorio":   DirectorioView,
+            "referidos":    ReferidosView,
             "deudas":       DeudasView,
             "plataformas":  PlataformasView,
             "proveedores":  ProveedoresView,
