@@ -3,8 +3,16 @@ import tkinter as tk
 from tkinter import messagebox, filedialog
 from PIL import Image, ImageTk
 import shutil, os
-from widgets import (COLORS, card, title_label, primary_btn,
-                     danger_btn, secondary_btn, entry_field, build_treeview)
+from widgets import COLORS, entry_field as _entry_field
+from cliente_ui import (boton, encabezado, tabla, tile, habilitar_orden, _f,
+                        C_CARD, C_BORDER, C_TEXT, C_TEXT2, C_MUTED, C_BAD, C_OK)
+
+
+def entry_field(parent, placeholder="", **kw):
+    kw.setdefault("height", 40)
+    kw.setdefault("corner_radius", 10)
+    kw.setdefault("font", _f(13))
+    return _entry_field(parent, placeholder=placeholder, **kw)
 
 
 class PlataformasView(ctk.CTkFrame):
@@ -18,134 +26,114 @@ class PlataformasView(ctk.CTkFrame):
         self._load()
 
     def _build(self):
-        hdr = ctk.CTkFrame(self, fg_color="transparent")
-        hdr.pack(fill="x", padx=24, pady=(24, 8))
-        title_label(hdr, "📺  Gestión de Plataformas", size=22).pack(side="left")
+        encabezado(self, "Plataformas", "Catálogo de plataformas, costos y precios de venta")
+
+        # ── Resumen ──
+        kp = ctk.CTkFrame(self, fg_color="transparent")
+        kp.pack(fill="x", padx=28, pady=(10, 8))
+        for i in range(3):
+            kp.grid_columnconfigure(i, weight=1, uniform="k")
+        self.k_total = tile(kp, "📺", "Plataformas", "0", COLORS["accent2"])
+        self.k_total.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        self.k_act = tile(kp, "✅", "Activas", "0", COLORS["accent3"])
+        self.k_act.grid(row=0, column=1, sticky="ew", padx=6)
+        self.k_gan = tile(kp, "💰", "Ganancia promedio", "$0", COLORS["accent4"])
+        self.k_gan.grid(row=0, column=2, sticky="ew", padx=(6, 0))
 
         main = ctk.CTkFrame(self, fg_color="transparent")
-        main.pack(fill="both", expand=True, padx=24, pady=4)
-        main.grid_columnconfigure(0, weight=2)
-        main.grid_columnconfigure(1, weight=3)
+        main.pack(fill="both", expand=True, padx=28, pady=(0, 14))
+        main.grid_columnconfigure(0, weight=0, minsize=350)
+        main.grid_columnconfigure(1, weight=1)
         main.grid_rowconfigure(0, weight=1)
 
-        # ── Left: Form ──
-        form_scroll = ctk.CTkScrollableFrame(main, fg_color=COLORS["bg_card"],
-                                              corner_radius=12,
-                                              scrollbar_button_color=COLORS["border"])
-        form_scroll.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        # ── Izquierda: formulario ──
+        left = ctk.CTkFrame(main, fg_color=C_CARD, corner_radius=16,
+                            border_width=1, border_color=C_BORDER, width=350)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        # barra inferior fija (siempre visible): activa + Guardar / Limpiar
+        pinned = ctk.CTkFrame(left, fg_color="transparent")
+        pinned.pack(side="bottom", fill="x", padx=14, pady=(0, 14))
+        form_scroll = ctk.CTkScrollableFrame(left, fg_color="transparent", corner_radius=16,
+                                             scrollbar_button_color=C_BORDER, width=320)
+        form_scroll.pack(fill="both", expand=True, padx=2, pady=(6, 0))
 
-        ctk.CTkLabel(form_scroll,
-                     text="➕  Nueva / Editar Plataforma",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color="#ffffff").pack(anchor="w", padx=16, pady=(14, 8))
+        ctk.CTkLabel(form_scroll, text="Nueva / editar plataforma", font=_f(16, True),
+                     text_color=C_TEXT).pack(anchor="w", padx=12, pady=(10, 2))
+        ctk.CTkLabel(form_scroll, text="Completa los datos y guarda", font=_f(12),
+                     text_color=C_MUTED).pack(anchor="w", padx=12, pady=(0, 6))
 
-        def lbl(text):
-            ctk.CTkLabel(form_scroll, text=text, anchor="w",
-                         font=ctk.CTkFont(size=13),
-                         text_color=COLORS["text_dim"]).pack(
-                             anchor="w", padx=16, pady=(8, 2))
+        def campo(texto, placeholder):
+            ctk.CTkLabel(form_scroll, text=texto, anchor="w", font=_f(12, True),
+                         text_color=C_TEXT2).pack(fill="x", padx=12, pady=(8, 4))
+            e = entry_field(form_scroll, placeholder=placeholder)
+            e.pack(fill="x", padx=12)
+            return e
 
-        lbl("Nombre de la plataforma *")
-        self.e_nombre = entry_field(form_scroll, placeholder="Ej: Netflix, Disney+")
-        self.e_nombre.pack(fill="x", padx=16, pady=(0, 6))
+        self.e_nombre = campo("Nombre de la plataforma *", "Ej: Netflix, Disney+")
+        self.e_costo = campo("🔒 Costo de compra (interno)", "0.00")
+        self.e_precio = campo("Precio de venta al cliente", "0.00")
 
-        lbl("Costo de compra  🔒  (interno)")
-        self.e_costo = entry_field(form_scroll, placeholder="0.00")
-        self.e_costo.pack(fill="x", padx=16, pady=(0, 6))
+        # ── Imagen ──
+        ctk.CTkFrame(form_scroll, height=1, fg_color=C_BORDER).pack(fill="x", padx=12, pady=14)
+        ctk.CTkLabel(form_scroll, text="Icono / logo", anchor="w", font=_f(12, True),
+                     text_color=C_TEXT2).pack(fill="x", padx=12)
+        ctk.CTkLabel(form_scroll, text="Imagen cuadrada (PNG 200×200 o similar)", anchor="w",
+                     font=_f(11), text_color=C_MUTED).pack(fill="x", padx=12, pady=(0, 6))
 
-        lbl("Precio de venta al cliente")
-        self.e_precio = entry_field(form_scroll, placeholder="0.00")
-        self.e_precio.pack(fill="x", padx=16, pady=(0, 6))
-
-        # ── Image section ──
-        ctk.CTkFrame(form_scroll, height=1,
-                     fg_color=COLORS["border"]).pack(fill="x", padx=16, pady=12)
-        ctk.CTkLabel(form_scroll, text="🖼️  Icono / Logo de la Plataforma",
-                     font=ctk.CTkFont(size=13, weight="bold"),
-                     text_color=COLORS["accent2"]).pack(anchor="w", padx=16, pady=(0, 6))
-        ctk.CTkLabel(form_scroll,
-                     text="Recomendado: imagen cuadrada PNG 200×200px o similar",
-                     font=ctk.CTkFont(size=11),
-                     text_color=COLORS["text_dim"]).pack(anchor="w", padx=16)
-
-        # Image preview box
-        self.img_preview_frame = ctk.CTkFrame(form_scroll, fg_color="#0a1620",
-                                               corner_radius=10, width=100, height=100)
-        self.img_preview_frame.pack(padx=16, pady=10, anchor="w")
+        fila_img = ctk.CTkFrame(form_scroll, fg_color="transparent")
+        fila_img.pack(fill="x", padx=12)
+        self.img_preview_frame = ctk.CTkFrame(fila_img, fg_color=COLORS["input_bg"],
+                                              corner_radius=12, width=96, height=96,
+                                              border_width=1, border_color=C_BORDER)
+        self.img_preview_frame.pack(side="left")
         self.img_preview_frame.pack_propagate(False)
-
         self.img_preview_label = ctk.CTkLabel(
-            self.img_preview_frame, text="Sin\nicono",
-            font=ctk.CTkFont(size=11), text_color=COLORS["text_dim"])
+            self.img_preview_frame, text="Sin\nicono", font=_f(11), text_color=C_MUTED)
         self.img_preview_label.place(relx=0.5, rely=0.5, anchor="center")
 
-        img_btn_row = ctk.CTkFrame(form_scroll, fg_color="transparent")
-        img_btn_row.pack(fill="x", padx=16, pady=(0, 8))
-        primary_btn(img_btn_row, "📂  Seleccionar imagen",
-                    command=self._select_imagen,
-                    height=34).pack(side="left", padx=(0, 8))
-        secondary_btn(img_btn_row, "✕  Quitar",
-                      command=self._quitar_imagen,
-                      height=34, width=80).pack(side="left")
+        col_btn = ctk.CTkFrame(fila_img, fg_color="transparent")
+        col_btn.pack(side="left", padx=12)
+        boton(col_btn, "📂  Seleccionar", self._select_imagen, "ghost", 130).pack(pady=(0, 6))
+        boton(col_btn, "✕  Quitar", self._quitar_imagen, "ghost", 130).pack()
 
-        self.img_name_label = ctk.CTkLabel(form_scroll, text="",
-                                            font=ctk.CTkFont(size=11),
-                                            text_color=COLORS["accent3"])
-        self.img_name_label.pack(anchor="w", padx=16)
+        self.img_name_label = ctk.CTkLabel(form_scroll, text="", font=_f(11),
+                                           text_color=COLORS["accent3"], anchor="w")
+        self.img_name_label.pack(fill="x", padx=12, pady=(4, 0))
 
-        ctk.CTkFrame(form_scroll, height=1,
-                     fg_color=COLORS["border"]).pack(fill="x", padx=16, pady=12)
-
+        ctk.CTkFrame(pinned, height=1, fg_color=C_BORDER).pack(fill="x", pady=(0, 10))
         self.activa_var = tk.BooleanVar(value=True)
-        ctk.CTkCheckBox(form_scroll, text="Plataforma activa",
-                        variable=self.activa_var,
-                        checkbox_width=20, checkbox_height=20,
-                        fg_color=COLORS["accent"],
-                        font=ctk.CTkFont(size=13),
-                        text_color=COLORS["text"]).pack(anchor="w", padx=16, pady=4)
+        ctk.CTkCheckBox(pinned, text="Plataforma activa", variable=self.activa_var,
+                        checkbox_width=20, checkbox_height=20, corner_radius=6,
+                        fg_color=COLORS["accent"], font=_f(13),
+                        text_color=C_TEXT).pack(anchor="w", padx=4, pady=(0, 10))
 
-        btn_row = ctk.CTkFrame(form_scroll, fg_color="transparent")
-        btn_row.pack(fill="x", padx=16, pady=(12, 16))
-        primary_btn(btn_row, "💾  Guardar",
-                    command=self._guardar).pack(side="left", padx=(0, 8))
-        secondary_btn(btn_row, "🗑  Limpiar",
-                      command=self._limpiar).pack(side="left")
+        btn_row = ctk.CTkFrame(pinned, fg_color="transparent")
+        btn_row.pack(fill="x")
+        boton(btn_row, "💾  Guardar", self._guardar, "primary", 150).pack(side="left", padx=(0, 8))
+        boton(btn_row, "🗑  Limpiar", self._limpiar, "ghost", 120).pack(side="left")
 
-        # ── Right: Table ──
+        # ── Derecha: lista ──
         right = ctk.CTkFrame(main, fg_color="transparent")
-        right.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
-        right.grid_rowconfigure(1, weight=1)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_rowconfigure(0, weight=1)
         right.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(right, text="📋  Lista de Plataformas",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color="#ffffff").grid(row=0, column=0,
-                                                sticky="w", pady=(14, 6))
-
-        cols = ("id", "icono", "nombre", "costo", "precio", "ganancia", "activa")
-        anchors_p = {"id":"center","icono":"center","nombre":"w","costo":"center","precio":"center","ganancia":"center","activa":"center"}
-        table_frame, self.tree = build_treeview(right, cols, heights=16, col_anchors=anchors_p)
-        table_frame.grid(row=1, column=0, sticky="nsew")
-
-        col_cfg = {
-            "id":       ("#",          50),
-            "icono":    ("🖼",          40),
-            "nombre":   ("Plataforma", 150),
-            "costo":    ("🔒 Costo",   100),
-            "precio":   ("Precio",     110),
-            "ganancia": ("Ganancia",   100),
-            "activa":   ("Estado",     80),
-        }
-        for c, (h, w) in col_cfg.items():
-            self.tree.heading(c, text=h)
-            self.tree.column(c, width=w)
+        cols = [("id", "#", 50, "center"), ("icono", "ICONO", 60, "center"),
+                ("nombre", "PLATAFORMA", 190, "w"), ("costo", "COSTO", 90, "e"),
+                ("precio", "PRECIO", 90, "e"), ("ganancia", "GANANCIA", 100, "e"),
+                ("activa", "ESTADO", 90, "center")]
+        table_frame, self.tree = tabla(right, cols)
+        table_frame.grid(row=0, column=0, sticky="nsew")
+        self.tree.configure(selectmode="browse")
+        habilitar_orden(self.tree, [c[0] for c in cols])
+        self.tree.tag_configure("inactiva", foreground=C_MUTED)
 
         act = ctk.CTkFrame(right, fg_color="transparent")
-        act.grid(row=2, column=0, sticky="ew", pady=8)
-        primary_btn(act, "✏️  Cargar para editar",
-                    command=self._cargar_edicion).pack(side="left", padx=(0, 8))
-        danger_btn(act, "🗑  Eliminar",
-                   command=self._eliminar).pack(side="left")
+        act.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        boton(act, "✏️  Cargar para editar", self._cargar_edicion, "primary", 190).pack(side="left", padx=(0, 8))
+        boton(act, "🗑  Eliminar", self._eliminar, "danger", 130).pack(side="left")
+        ctk.CTkLabel(act, text="Doble clic en una fila para editarla", font=_f(12),
+                     text_color=C_MUTED).pack(side="right")
 
         self.tree.bind("<Double-1>", lambda e: self._cargar_edicion())
 
@@ -193,11 +181,15 @@ class PlataformasView(ctk.CTkFrame):
 
     def _load(self):
         self.tree.delete(*self.tree.get_children())
-        for p in self.db.get_plataformas():
+        plats = self.db.get_plataformas()
+        for i, p in enumerate(plats):
             ganancia = p["precio_venta"] - p["costo_compra"]
-            estado = "✅ Activa" if p["activa"] else "❌ Inactiva"
+            estado = "Activa" if p["activa"] else "Inactiva"
             icono = "🖼️" if p.get("imagen_path") and os.path.exists(
                 p.get("imagen_path", "")) else "—"
+            tags = ["evenrow" if i % 2 == 0 else "oddrow"]
+            if not p["activa"]:
+                tags.append("inactiva")
             self.tree.insert("", "end", iid=str(p["id"]), values=(
                 p["id"],
                 icono,
@@ -206,7 +198,12 @@ class PlataformasView(ctk.CTkFrame):
                 f"${p['precio_venta']:,.0f}",
                 f"${ganancia:,.0f}",
                 estado,
-            ))
+            ), tags=tuple(tags))
+        activas = [p for p in plats if p["activa"]]
+        self.k_total.valor_label.configure(text=str(len(plats)))
+        self.k_act.valor_label.configure(text=str(len(activas)))
+        prom = (sum(p["precio_venta"] - p["costo_compra"] for p in activas) / len(activas)) if activas else 0
+        self.k_gan.valor_label.configure(text="${:,.0f}".format(prom))
 
     def _guardar(self):
         nombre = self.e_nombre.get().strip()

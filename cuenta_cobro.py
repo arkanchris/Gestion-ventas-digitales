@@ -15,6 +15,180 @@ def _img_to_b64(path):
     return f"data:image/{mime};base64,{b64}"
 
 
+# ═══════════════════════════════════════════════════════════════
+#  RECURSOS COMPARTIDOS (texto plano — sin necesidad de escapar { })
+# ═══════════════════════════════════════════════════════════════
+_FONTS = """
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+"""
+
+_CSS = """
+/* ══ Reset ══ */
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:#eef2f1;
+  font-family:'Inter','Segoe UI',Arial,sans-serif;
+  padding:30px 20px 60px;
+  display:flex;flex-direction:column;align-items:center;
+  min-height:100vh;
+}
+
+/* ══ Barra acciones ══ */
+.action-bar{
+  width:760px;display:flex;gap:10px;margin-bottom:14px;
+}
+.btn{
+  padding:11px 22px;border:none;border-radius:9px;
+  font-size:13px;font-weight:700;cursor:pointer;
+  font-family:inherit;transition:opacity .15s;
+  display:flex;align-items:center;gap:6px;
+}
+.btn:hover{opacity:.87}
+.btn-pdf{background:#0d7d7a;color:white;flex:1}
+.btn-close{background:#3d5a58;color:white}
+
+/* spinner */
+.sp{display:none;width:15px;height:15px;border:2px solid rgba(255,255,255,.3);
+    border-top-color:white;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ══ Documento ══ */
+.doc{
+  width:760px;background:white;
+  box-shadow:0 6px 28px rgba(0,0,0,.14);
+  border-radius:4px;overflow:hidden;
+}
+/* Banda superior */
+.doc::before{
+  content:'';display:block;height:6px;
+  background:linear-gradient(90deg,#0d7d7a,#7c6bf0,#0d9488,#d97706,#0d7d7a);
+}
+
+/* ══ Cabecera ══ */
+.header{
+  background:#0c1b24;
+  padding:24px 36px 24px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.header-left{}
+.logo-img{max-height:110px;max-width:280px;object-fit:contain;border-radius:8px}
+.logo-text{font-size:22px;font-weight:800;color:white;letter-spacing:.5px;font-family:'Sora',sans-serif}
+.header-right{text-align:right}
+.doc-title{
+  font-size:22px;font-weight:800;color:white;
+  letter-spacing:.5px;margin-bottom:4px;font-family:'Sora',sans-serif;
+}
+.doc-num{
+  display:inline-block;
+  background:rgba(13,148,136,.28);color:#7fe0d3;
+  border:1px solid rgba(124,107,240,.5);
+  border-radius:16px;padding:3px 14px;
+  font-size:11px;font-weight:700;letter-spacing:1.5px;
+  text-transform:uppercase;font-family:'Sora',sans-serif;
+}
+
+/* ══ Info bloque ══ */
+.info-band{
+  background:#eefaf8;
+  border-bottom:2px solid #d3f0ec;
+  padding:18px 36px;
+  display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;
+}
+.info-item{}
+.info-label{font-size:10px;font-weight:700;text-transform:uppercase;
+            letter-spacing:1px;color:#5a8a86;margin-bottom:3px}
+.info-value{font-size:14px;font-weight:700;color:#0c1b24;font-family:'Sora',sans-serif}
+.info-value.big{font-size:16px;color:#0d7d7a}
+
+/* ══ Tabla ══ */
+.body{padding:24px 36px 28px}
+.section-label{
+  font-size:11px;font-weight:700;text-transform:uppercase;
+  letter-spacing:1.5px;color:#0d7d7a;margin-bottom:10px;font-family:'Sora',sans-serif;
+}
+
+table.main{width:100%;border-collapse:collapse;font-size:13px}
+table.main thead tr{background:#0c1b24}
+table.main thead th{
+  color:#c9befa;font-weight:700;padding:10px 12px;
+  font-size:11px;text-transform:uppercase;letter-spacing:.8px;
+}
+table.main tbody tr{border-bottom:1px solid #e5e7eb}
+table.main tbody tr:hover{background:#eefaf8!important}
+table.main td{padding:10px 12px;font-size:13px;color:#1e293b}
+.tc{text-align:center}
+.tl{text-align:left}
+.tr{text-align:right}
+
+/* ══ Total ══ */
+.total-band{
+  background:#0c1b24;
+  margin:0 36px 28px;
+  border-radius:10px;
+  padding:16px 24px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.total-label{font-size:14px;font-weight:700;color:#c9befa}
+.total-amount{font-size:26px;font-weight:800;color:#ffffff;font-family:'Sora',sans-serif}
+.total-count{font-size:12px;color:#4b6280;margin-top:2px}
+
+/* ══ Footer ══ */
+.footer{
+  background:#f2faf9;
+  border-top:2px dashed #d3f0ec;
+  padding:16px 36px;
+  display:flex;justify-content:space-between;align-items:center;
+}
+.footer-biz{font-size:14px;font-weight:700;color:#0c1b24;font-family:'Sora',sans-serif}
+.footer-note{font-size:11px;color:#6b7280;text-align:right;line-height:1.6}
+
+/* ══ PRINT ══ */
+@media print{
+  @page{size:auto;margin:8mm}
+  body{background:white;padding:0;display:block}
+  .action-bar{display:none!important}
+  .doc{width:100%;box-shadow:none;border-radius:0}
+}"""
+
+_JS = """
+async function guardarPDF(btn) {
+  const sp  = document.getElementById('spPDF');
+  const txt = btn.querySelector('.btn-text');
+  txt.textContent = 'Generando PDF...';
+  sp.style.display = 'block';
+  btn.disabled = true;
+
+  document.getElementById('actionBar').style.display = 'none';
+  await new Promise(r => setTimeout(r, 80));
+
+  try {
+    const el  = document.getElementById('doc');
+    // Tamaño dinámico según contenido real — evita páginas en blanco
+    const hMM = Math.ceil(el.offsetHeight * 0.2646) + 20;
+    const wMM = Math.ceil(el.offsetWidth  * 0.2646) + 16;
+    const opt = {
+      margin:      [8, 8, 8, 8],
+      filename:    FILE_NAME + '.pdf',
+      image:       { type: 'jpeg', quality: 0.98 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false },
+      jsPDF:       { unit: 'mm', format: [wMM, hMM], orientation: 'portrait' },
+      pagebreak:   { mode: 'avoid-all' },
+    };
+    await html2pdf().set(opt).from(el).save();
+  } catch(e) {
+    // Fallback: abrir diálogo de impresión
+    window.print();
+  } finally {
+    document.getElementById('actionBar').style.display = 'flex';
+    txt.textContent = '💾 Guardar / Imprimir como PDF';
+    sp.style.display = 'none';
+    btn.disabled = false;
+  }
+}"""
+
+
 def generar_cuenta_cobro(distribuidor_nombre, deudas, config,
                           fecha_desde="", fecha_hasta=""):
     """
@@ -87,135 +261,8 @@ def generar_cuenta_cobro(distribuidor_nombre, deudas, config,
 <title>Cuenta de Cobro — {distribuidor_nombre}</title>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-
-<style>
-/* ══ Reset ══ */
-*{{margin:0;padding:0;box-sizing:border-box}}
-body{{
-  background:#e8ecf0;
-  font-family:'Segoe UI',Arial,sans-serif;
-  padding:30px 20px 60px;
-  display:flex;flex-direction:column;align-items:center;
-  min-height:100vh;
-}}
-
-/* ══ Barra acciones ══ */
-.action-bar{{
-  width:760px;display:flex;gap:10px;margin-bottom:14px;
-}}
-.btn{{
-  padding:11px 22px;border:none;border-radius:9px;
-  font-size:13px;font-weight:700;cursor:pointer;
-  font-family:inherit;transition:opacity .15s;
-  display:flex;align-items:center;gap:6px;
-}}
-.btn:hover{{opacity:.87}}
-.btn-pdf{{background:#1d4ed8;color:white;flex:1}}
-.btn-close{{background:#475569;color:white}}
-
-/* spinner */
-.sp{{display:none;width:15px;height:15px;border:2px solid rgba(255,255,255,.3);
-    border-top-color:white;border-radius:50%;animation:spin .7s linear infinite}}
-@keyframes spin{{to{{transform:rotate(360deg)}}}}
-
-/* ══ Documento ══ */
-.doc{{
-  width:760px;background:white;
-  box-shadow:0 6px 28px rgba(0,0,0,.14);
-  border-radius:4px;overflow:hidden;
-}}
-/* Banda superior */
-.doc::before{{
-  content:'';display:block;height:6px;
-  background:linear-gradient(90deg,#1d6fd8,#38bdf8,#1d6fd8);
-}}
-
-/* ══ Cabecera ══ */
-.header{{
-  background:#0b1d3a;
-  padding:24px 36px 24px;
-  display:flex;justify-content:space-between;align-items:center;
-}}
-.header-left{{}}
-.logo-img{{max-height:110px;max-width:280px;object-fit:contain;border-radius:8px}}
-.logo-text{{font-size:22px;font-weight:800;color:white;letter-spacing:1px}}
-.header-right{{text-align:right}}
-.doc-title{{
-  font-size:22px;font-weight:800;color:white;
-  letter-spacing:.5px;margin-bottom:4px;
-}}
-.doc-num{{
-  display:inline-block;
-  background:rgba(29,111,216,.35);color:#93c5fd;
-  border:1px solid rgba(56,189,248,.4);
-  border-radius:16px;padding:3px 14px;
-  font-size:11px;font-weight:700;letter-spacing:1.5px;
-  text-transform:uppercase;
-}}
-
-/* ══ Info bloque ══ */
-.info-band{{
-  background:#f0f6ff;
-  border-bottom:2px solid #dbeafe;
-  padding:18px 36px;
-  display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;
-}}
-.info-item{{}}
-.info-label{{font-size:10px;font-weight:700;text-transform:uppercase;
-            letter-spacing:1px;color:#6b8abf;margin-bottom:3px}}
-.info-value{{font-size:14px;font-weight:700;color:#0b1d3a}}
-.info-value.big{{font-size:16px;color:#1d4ed8}}
-
-/* ══ Tabla ══ */
-.body{{padding:24px 36px 28px}}
-.section-label{{
-  font-size:11px;font-weight:700;text-transform:uppercase;
-  letter-spacing:1.5px;color:#1d6fd8;margin-bottom:10px;
-}}
-
-table.main{{width:100%;border-collapse:collapse;font-size:13px}}
-table.main thead tr{{background:#0b1d3a}}
-table.main thead th{{
-  color:#93c5fd;font-weight:700;padding:10px 12px;
-  font-size:11px;text-transform:uppercase;letter-spacing:.8px;
-}}
-table.main tbody tr{{border-bottom:1px solid #e5e7eb}}
-table.main tbody tr:hover{{background:#eff6ff!important}}
-table.main td{{padding:10px 12px;font-size:13px;color:#1e293b}}
-.tc{{text-align:center}}
-.tl{{text-align:left}}
-.tr{{text-align:right}}
-
-/* ══ Total ══ */
-.total-band{{
-  background:#0b1d3a;
-  margin:0 36px 28px;
-  border-radius:10px;
-  padding:16px 24px;
-  display:flex;justify-content:space-between;align-items:center;
-}}
-.total-label{{font-size:14px;font-weight:700;color:#93c5fd}}
-.total-amount{{font-size:26px;font-weight:800;color:#ffffff}}
-.total-count{{font-size:12px;color:#4b6280;margin-top:2px}}
-
-/* ══ Footer ══ */
-.footer{{
-  background:#f8faff;
-  border-top:2px dashed #dbeafe;
-  padding:16px 36px;
-  display:flex;justify-content:space-between;align-items:center;
-}}
-.footer-biz{{font-size:14px;font-weight:700;color:#0b1d3a}}
-.footer-note{{font-size:11px;color:#6b7280;text-align:right;line-height:1.6}}
-
-/* ══ PRINT ══ */
-@media print{{
-  @page{{size:auto;margin:8mm}}
-  body{{background:white;padding:0;display:block}}
-  .action-bar{{display:none!important}}
-  .doc{{width:100%;box-shadow:none;border-radius:0}}
-}}
-</style>
+{_FONTS}
+<style>{_CSS}</style>
 </head>
 <body>
 
@@ -300,41 +347,7 @@ table.main td{{padding:10px 12px;font-size:13px;color:#1e293b}}
 
 <script>
 const FILE_NAME = "{file_name}";
-
-async function guardarPDF(btn) {{
-  const sp  = document.getElementById('spPDF');
-  const txt = btn.querySelector('.btn-text');
-  txt.textContent = 'Generando PDF...';
-  sp.style.display = 'block';
-  btn.disabled = true;
-
-  document.getElementById('actionBar').style.display = 'none';
-  await new Promise(r => setTimeout(r, 80));
-
-  try {{
-    const el  = document.getElementById('doc');
-    // Tamaño dinámico según contenido real — evita páginas en blanco
-    const hMM = Math.ceil(el.offsetHeight * 0.2646) + 20;
-    const wMM = Math.ceil(el.offsetWidth  * 0.2646) + 16;
-    const opt = {{
-      margin:      [8, 8, 8, 8],
-      filename:    FILE_NAME + '.pdf',
-      image:       {{ type: 'jpeg', quality: 0.98 }},
-      html2canvas: {{ scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false }},
-      jsPDF:       {{ unit: 'mm', format: [wMM, hMM], orientation: 'portrait' }},
-      pagebreak:   {{ mode: 'avoid-all' }},
-    }};
-    await html2pdf().set(opt).from(el).save();
-  }} catch(e) {{
-    // Fallback: abrir diálogo de impresión
-    window.print();
-  }} finally {{
-    document.getElementById('actionBar').style.display = 'flex';
-    txt.textContent = '💾 Guardar / Imprimir como PDF';
-    sp.style.display = 'none';
-    btn.disabled = false;
-  }}
-}}
+{_JS}
 </script>
 </body>
 </html>"""

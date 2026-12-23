@@ -1,8 +1,42 @@
 import customtkinter as ctk
 import tkinter as tk
-from widgets import (COLORS, card, title_label, dim_label, stat_card,
-                     build_treeview, DateEntryWidget, primary_btn, secondary_btn)
-from datetime import datetime, date
+from datetime import date, datetime, timedelta
+
+from widgets import COLORS, DateEntryWidget
+from cliente_ui import (boton, combo, encabezado, tabla, tile, habilitar_orden, zebra, _f,
+                        C_CARD, C_BORDER, C_ROW, C_TEXT, C_TEXT2, C_MUTED, C_OK, C_WARN, C_BAD)
+from views.dashboard import _fecha_corta
+
+def money(v):
+    try:
+        v = float(v or 0)
+    except (TypeError, ValueError):
+        v = 0.0
+    return ("-$" if v < 0 else "$") + "{:,.0f}".format(abs(v))
+
+
+PERIODOS = ["Hoy", "Ayer", "Esta semana", "Semana pasada",
+            "Este mes", "Mes pasado", "Este año", "Todo"]
+
+
+def rango_periodo(nombre, hoy=None):
+    """(desde, hasta) como 'YYYY-MM-DD' inclusivos. Semana = lunes a domingo."""
+    hoy = hoy or date.today()
+    lun = hoy - timedelta(days=hoy.weekday())
+    p_mes = hoy.replace(day=1)
+    u_mes_ant = p_mes - timedelta(days=1)
+    r = {
+        "Hoy": (hoy, hoy),
+        "Ayer": (hoy - timedelta(days=1), hoy - timedelta(days=1)),
+        "Esta semana": (lun, hoy),
+        "Semana pasada": (lun - timedelta(days=7), lun - timedelta(days=1)),
+        "Este mes": (p_mes, hoy),
+        "Mes pasado": (u_mes_ant.replace(day=1), u_mes_ant),
+        "Este año": (hoy.replace(month=1, day=1), hoy),
+        "Todo": (None, None),
+    }[nombre]
+    f = lambda d: d.strftime("%Y-%m-%d") if d else None
+    return f(r[0]), f(r[1])
 
 
 class ReportesView(ctk.CTkFrame):
@@ -10,302 +44,227 @@ class ReportesView(ctk.CTkFrame):
         super().__init__(parent, fg_color=COLORS["bg_dark"], corner_radius=0)
         self.db = db
         self.app = app
-        self.periodo_var = tk.StringVar(value="mes")
+        self.periodo_actual = "Este mes"
         self._build()
-        self._load()
+        self._refrescar_rapidos()
+        self._aplicar_periodo("Este mes")
 
+    # ───────────────────────────── construcción ─────────────────────────────
     def _build(self):
-        scroll = ctk.CTkScrollableFrame(
-            self, fg_color=COLORS["bg_dark"], corner_radius=0,
-            scrollbar_button_color=COLORS["border"])
-        scroll.pack(fill="both", expand=True)
+        encabezado(self, "Reportes", "Ventas, ganancias y cobros · cifras exactas por fecha de venta")
 
-        # ── Header ──
-        hdr = ctk.CTkFrame(scroll, fg_color="transparent")
-        hdr.pack(fill="x", padx=24, pady=(24, 8))
-        title_label(hdr, "📊  Reportes y Estadísticas", size=22).pack(side="left")
+        sc = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0,
+                                    scrollbar_button_color=C_BORDER)
+        sc.pack(fill="both", expand=True, padx=(0, 4), pady=(4, 0))
+        self._scroll = sc
 
-        # ═══════════════════════════════════════════════════════
-        #  SELECTORES DE PERÍODO
-        # ═══════════════════════════════════════════════════════
-        period_card = card(scroll)
-        period_card.pack(fill="x", padx=24, pady=4)
+        # ── Resumen rápido (siempre visible, no depende del filtro) ──
+        ctk.CTkLabel(sc, text="Resumen rápido", font=_f(16, True), text_color=C_TEXT
+                     ).pack(anchor="w", padx=28, pady=(8, 4))
+        rap = ctk.CTkFrame(sc, fg_color="transparent")
+        rap.pack(fill="x", padx=28)
+        self.rapidos = {}
+        nombres = ["Hoy", "Ayer", "Esta semana", "Semana pasada", "Este mes", "Mes pasado"]
+        for i, n in enumerate(nombres):
+            rap.grid_columnconfigure(i, weight=1, uniform="r")
+            c = self._card_rapida(rap, n)
+            c.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 5, 0 if i == 5 else 5))
 
-        # Fila 1 — botones rápidos
-        pf = ctk.CTkFrame(period_card, fg_color="transparent")
-        pf.pack(fill="x", padx=16, pady=(12, 6))
+        # ── Filtro ──
+        fcard = ctk.CTkFrame(sc, fg_color=C_CARD, corner_radius=14, border_width=1, border_color=C_BORDER)
+        fcard.pack(fill="x", padx=28, pady=(14, 6))
+        f1 = ctk.CTkFrame(fcard, fg_color="transparent")
+        f1.pack(fill="x", padx=14, pady=(12, 4))
+        ctk.CTkLabel(f1, text="Período", font=_f(13, True), text_color=C_MUTED).pack(side="left", padx=(0, 10))
+        self.cb_periodo = combo(f1, PERIODOS, 170, self._aplicar_periodo)
+        self.cb_periodo.set("Este mes")
+        self.cb_periodo.pack(side="left")
+        ctk.CTkLabel(f1, text="o un rango:", font=_f(13), text_color=C_MUTED).pack(side="left", padx=(22, 8))
+        ctk.CTkLabel(f1, text="Desde", font=_f(13), text_color=C_TEXT2).pack(side="left", padx=(0, 4))
+        self.f_desde = DateEntryWidget(f1, width=120, height=36)
+        self.f_desde.pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(f1, text="Hasta", font=_f(13), text_color=C_TEXT2).pack(side="left", padx=(0, 4))
+        self.f_hasta = DateEntryWidget(f1, width=120, height=36)
+        self.f_hasta.pack(side="left", padx=(0, 10))
+        boton(f1, "🔍  Filtrar", self._filtrar_rango, "primary", 110).pack(side="left")
+        self.lbl_periodo = ctk.CTkLabel(fcard, text="", font=_f(13, True), text_color=COLORS["accent3"],
+                                        anchor="w")
+        self.lbl_periodo.pack(anchor="w", padx=16, pady=(2, 12))
 
-        ctk.CTkLabel(pf, text="Ver reporte por:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"]
-                     ).pack(side="left", padx=(0, 12))
-
-        periods = [
-            ("📅 Hoy",    "dia"),
-            ("📆 Semana", "semana"),
-            ("🗓 Mes",    "mes"),
-            ("📈 Año",    "anio"),
-        ]
-        for label, val in periods:
-            ctk.CTkRadioButton(
-                pf, text=label, variable=self.periodo_var, value=val,
-                fg_color=COLORS["accent"],
-                font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-                command=self._on_periodo_change
-            ).pack(side="left", padx=8)
-
-        # Separador
-        ctk.CTkFrame(period_card, height=1,
-                     fg_color=COLORS["border"]).pack(fill="x", padx=16)
-
-        # Fila 2 — rango personalizado
-        custom_frame = ctk.CTkFrame(period_card, fg_color="transparent")
-        custom_frame.pack(fill="x", padx=16, pady=(8, 12))
-
-        # Radio "Personalizado"
-        self.radio_custom = ctk.CTkRadioButton(
-            custom_frame,
-            text="📆  Rango personalizado:",
-            variable=self.periodo_var, value="personalizado",
-            fg_color=COLORS["accent2"],
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=COLORS["accent2"],
-            command=self._on_periodo_change
-        )
-        self.radio_custom.pack(side="left", padx=(0, 14))
-
-        ctk.CTkLabel(custom_frame, text="Desde:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=55, anchor="w").pack(side="left")
-        self.fecha_desde = DateEntryWidget(custom_frame, width=120)
-        self.fecha_desde.pack(side="left", padx=(0, 14))
-
-        ctk.CTkLabel(custom_frame, text="Hasta:",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"],
-                     width=50, anchor="w").pack(side="left")
-        self.fecha_hasta = DateEntryWidget(custom_frame, width=120)
-        self.fecha_hasta.pack(side="left", padx=(0, 14))
-
-        # Botones de rango personalizado
-        primary_btn(custom_frame, "🔍  Consultar",
-                    command=self._load,
-                    height=34, width=110).pack(side="left", padx=(0, 8))
-
-        secondary_btn(custom_frame, "✕  Limpiar",
-                      command=self._limpiar_fechas,
-                      height=34, width=90).pack(side="left", padx=(0, 14))
-
-        # Atajos de fecha
-        atajos = [
-            ("Ayer",         self._set_ayer),
-            ("Últ. 7 días",  self._set_ultima_semana),
-            ("Últ. 30 días", self._set_ultimos_30),
-            ("Mes anterior", self._set_mes_anterior),
-        ]
-        for txt, cmd in atajos:
-            ctk.CTkButton(
-                custom_frame, text=txt,
-                command=cmd,
-                height=28, width=90, corner_radius=6,
-                fg_color=COLORS["border"], hover_color="#22405c",
-                font=ctk.CTkFont(size=11), text_color=COLORS["text_dim"]
-            ).pack(side="left", padx=2)
-
-        # Label de período activo
-        self.periodo_label = ctk.CTkLabel(
-            period_card, text="",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=COLORS["accent2"])
-        self.periodo_label.pack(anchor="e", padx=16, pady=(0, 8))
-
-        # ── Tarjetas stats ──
-        self.stats_frame = ctk.CTkFrame(scroll, fg_color="transparent")
-        self.stats_frame.pack(fill="x", padx=24, pady=8)
-
-        # ── Ventas por Plataforma ──
-        tbl_card = card(scroll)
-        tbl_card.pack(fill="x", padx=24, pady=4)
-        ctk.CTkLabel(tbl_card, text="📺  Ventas por Plataforma",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color=COLORS["text"]).pack(anchor="w", padx=16, pady=(12, 6))
-        self.plat_frame = ctk.CTkFrame(tbl_card, fg_color="transparent")
-        self.plat_frame.pack(fill="x", padx=16, pady=(0, 12))
-
-        # ── Historial total ──
-        totals_card = card(scroll)
-        totals_card.pack(fill="x", padx=24, pady=(4, 16))
-        ctk.CTkLabel(totals_card, text="📈  Todas las Plataformas (historial total)",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color=COLORS["text"]).pack(anchor="w", padx=16, pady=(12, 6))
-        cols = ("plataforma", "cantidad", "ingresos", "ganancia")
-        anchors_r = {"plataforma": "w", "cantidad": "center",
-                     "ingresos": "center", "ganancia": "center"}
-        tf, self.all_tree = build_treeview(totals_card, cols, heights=8, col_anchors=anchors_r)
-        tf.pack(fill="x", padx=16, pady=(0, 12))
-        for c, (h, w) in {
-            "plataforma": ("Plataforma",  200),
-            "cantidad":   ("Ventas",       90),
-            "ingresos":   ("Ingresos",    130),
-            "ganancia":   ("🔒 Ganancia", 130),
-        }.items():
-            self.all_tree.heading(c, text=h)
-            self.all_tree.column(c, width=w)
-
-    # ═══════════════════════════════════════════════════════════
-    #  ATAJOS DE FECHA
-    # ═══════════════════════════════════════════════════════════
-    def _set_fechas(self, desde: date, hasta: date):
-        self.fecha_desde.set(desde.strftime("%Y-%m-%d"))
-        self.fecha_hasta.set(hasta.strftime("%Y-%m-%d"))
-        self.periodo_var.set("personalizado")
-        self._load()
-
-    def _set_ayer(self):
-        from datetime import timedelta
-        ayer = date.today() - timedelta(days=1)
-        self._set_fechas(ayer, ayer)
-
-    def _set_ultima_semana(self):
-        from datetime import timedelta
-        hoy = date.today()
-        self._set_fechas(hoy - timedelta(days=6), hoy)
-
-    def _set_ultimos_30(self):
-        from datetime import timedelta
-        hoy = date.today()
-        self._set_fechas(hoy - timedelta(days=29), hoy)
-
-    def _set_mes_anterior(self):
-        hoy = date.today()
-        # Primer día del mes actual
-        primer_este = hoy.replace(day=1)
-        # Último día del mes anterior
-        ultimo_ant  = primer_este - __import__("datetime").timedelta(days=1)
-        # Primer día del mes anterior
-        primer_ant  = ultimo_ant.replace(day=1)
-        self._set_fechas(primer_ant, ultimo_ant)
-
-    def _limpiar_fechas(self):
-        self.fecha_desde.set("")
-        self.fecha_hasta.set("")
-        self.periodo_var.set("mes")
-        self._load()
-
-    def _on_periodo_change(self):
-        """Al cambiar radio button, limpiar fechas personalizadas si no es 'personalizado'."""
-        if self.periodo_var.get() != "personalizado":
-            self.fecha_desde.set("")
-            self.fecha_hasta.set("")
-        self._load()
-
-    # ═══════════════════════════════════════════════════════════
-    #  CARGA DE DATOS
-    # ═══════════════════════════════════════════════════════════
-    def _load(self):
-        periodo  = self.periodo_var.get()
-        fd       = self.fecha_desde.get().strip()
-        fh       = self.fecha_hasta.get().strip()
-
-        # Si hay fechas personalizadas, usarlas
-        if periodo == "personalizado":
-            if not fd and not fh:
-                self.periodo_label.configure(text="⚠️  Define al menos una fecha")
-                return
-            res = self.db.get_resumen_ventas("personalizado",
-                                              fecha_desde=fd or None,
-                                              fecha_hasta=fh or None)
-            # Construir etiqueta del período
-            if fd and fh:
-                plabel = f"del {self._fmt(fd)} al {self._fmt(fh)}"
-            elif fd:
-                plabel = f"desde {self._fmt(fd)}"
-            else:
-                plabel = f"hasta {self._fmt(fh)}"
-        else:
-            res = self.db.get_resumen_ventas(periodo)
-            labels = {
-                "dia":    "hoy",
-                "semana": "esta semana",
-                "mes":    "este mes",
-                "anio":   "este año",
-            }
-            plabel = labels.get(periodo, "")
-
-        self.periodo_label.configure(text=f"📅  Mostrando: {plabel}")
-
-        # ── Tarjetas ──
-        for w in self.stats_frame.winfo_children():
-            w.destroy()
+        # ── Indicadores del período ──
+        k = ctk.CTkFrame(sc, fg_color="transparent")
+        k.pack(fill="x", padx=28, pady=(2, 4))
         for i in range(4):
-            self.stats_frame.grid_columnconfigure(i, weight=1)
-
-        total_ing = res["total"]
-        cantidad  = res["cantidad"]
-        total_gan = sum(p.get("ganancia", 0) or 0 for p in res["por_plataforma"])
-
-        cards_data = [
-            ("🛒", f"Ventas",             cantidad,              COLORS["accent"]),
-            ("💰", "Ingresos totales",    f"${total_ing:,.0f}",  COLORS["accent3"]),
-            ("💹", "Ganancia estimada",   f"${total_gan:,.0f}",  COLORS["accent2"]),
-            ("📦", "Plataformas distintas", len(res["por_plataforma"]), COLORS["accent4"]),
+            k.grid_columnconfigure(i, weight=1, uniform="k")
+        self.k = {}
+        defs = [
+            ("ventas",   "Ventas",              C_TEXT2,            0, 0),
+            ("vendido",  "Total vendido",       COLORS["accent"],   0, 1),
+            ("ganancia", "Ganancia total",      COLORS["accent3"],  0, 2),
+            ("costo",    "Costo de compra",     COLORS["accent2"],  0, 3),
+            ("cobrado",  "Cobrado (pagadas)",   C_OK,               1, 0),
+            ("g_cob",    "Ganancia cobrada",    C_OK,               1, 1),
+            ("porcobrar", "Por cobrar (pendientes)", C_WARN,        1, 2),
+            ("g_pend",   "Ganancia por cobrar", C_WARN,             1, 3),
         ]
-        for i, (icon, ttl, val, color) in enumerate(cards_data):
-            sc = stat_card(self.stats_frame, icon, ttl, val, color)
-            sc.grid(row=0, column=i, padx=6, pady=4, sticky="ew")
+        for key, titulo, color, r, c in defs:
+            t = tile(k, "", titulo, "—", color)
+            t.grid(row=r, column=c, sticky="ew", padx=(0 if c == 0 else 5, 0 if c == 3 else 5), pady=4)
+            self.k[key] = t
+        self.k_sub = {}
 
-        # ── Barras por plataforma ──
-        for w in self.plat_frame.winfo_children():
-            w.destroy()
+        self.lbl_nota = ctk.CTkLabel(sc, text="", font=_f(12), text_color=C_MUTED, anchor="w", justify="left")
+        self.lbl_nota.pack(anchor="w", padx=30, pady=(0, 6))
 
-        total_qty   = cantidad or 1
-        accent_list = [COLORS["accent"], COLORS["accent2"],
-                       COLORS["accent3"], COLORS["accent4"]]
+        # ── Plataformas + días ──
+        dos = ctk.CTkFrame(sc, fg_color="transparent")
+        dos.pack(fill="x", padx=28, pady=(6, 4))
+        dos.grid_columnconfigure(0, weight=3, uniform="d")
+        dos.grid_columnconfigure(1, weight=2, uniform="d")
 
-        if res["por_plataforma"]:
-            for i, p in enumerate(res["por_plataforma"]):
-                color = accent_list[i % len(accent_list)]
-                pct   = p["cantidad"] / total_qty
-                row   = ctk.CTkFrame(self.plat_frame, fg_color="transparent")
-                row.pack(fill="x", pady=4)
-                row.grid_columnconfigure(1, weight=1)
+        izq = ctk.CTkFrame(dos, fg_color="transparent")
+        izq.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        ctk.CTkLabel(izq, text="Por plataforma", font=_f(16, True), text_color=C_TEXT).pack(anchor="w", pady=(0, 4))
+        m, self.t_plat = tabla(izq, [("nombre", "PLATAFORMA", 250, "w"), ("cant", "VENTAS", 70, "center"),
+                                     ("total", "VENDIDO", 105, "e"), ("gan", "GANANCIA", 105, "e"),
+                                     ("pend", "POR COBRAR", 105, "e")])
+        self.t_plat.configure(height=7)
+        m.pack(fill="x")
+        habilitar_orden(self.t_plat, ("nombre", "cant", "total", "gan", "pend"))
 
-                ctk.CTkLabel(row, text=p["nombre"][:20], width=160,
-                             font=ctk.CTkFont(size=13), text_color=COLORS["text"],
-                             anchor="w").grid(row=0, column=0, sticky="w")
+        der = ctk.CTkFrame(dos, fg_color="transparent")
+        der.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+        ctk.CTkLabel(der, text="Por día", font=_f(16, True), text_color=C_TEXT).pack(anchor="w", pady=(0, 4))
+        m, self.t_dia = tabla(der, [("dia", "DÍA", 100, "w"), ("cant", "VENTAS", 65, "center"),
+                                    ("total", "VENDIDO", 100, "e"), ("gan", "GANANCIA", 100, "e")])
+        self.t_dia.configure(height=7)
+        m.pack(fill="x")
+        habilitar_orden(self.t_dia, ("dia", "cant", "total", "gan"))
 
-                bar = ctk.CTkProgressBar(row, height=18, corner_radius=8,
-                                         fg_color=COLORS["border"],
-                                         progress_color=color)
-                bar.set(pct)
-                bar.grid(row=0, column=1, sticky="ew", padx=12)
+        # ── Detalle verificable ──
+        ctk.CTkLabel(sc, text="Detalle de ventas del período", font=_f(16, True), text_color=C_TEXT
+                     ).pack(anchor="w", padx=28, pady=(14, 4))
+        m, self.t_det = tabla(sc, [("fecha", "FECHA", 95, "w"), ("fac", "FACTURA", 75, "center"),
+                                   ("cliente", "CLIENTE", 170, "w"), ("plat", "PLATAFORMA", 150, "w"),
+                                   ("dist", "DISTRIBUIDOR", 130, "w"), ("precio", "PRECIO", 90, "e"),
+                                   ("costo", "COSTO", 90, "e"), ("gan", "GANANCIA", 90, "e"),
+                                   ("estado", "ESTADO", 90, "center")])
+        self.t_det.configure(height=10)
+        self.t_det.tag_configure("pend", foreground=C_WARN)
+        m.pack(fill="x", padx=28, pady=(0, 6))
+        habilitar_orden(self.t_det, ("fecha", "fac", "cliente", "plat", "dist", "precio", "costo", "gan", "estado"))
+        self.lbl_suma = ctk.CTkLabel(sc, text="", font=_f(13, True), text_color=C_TEXT2, anchor="w")
+        self.lbl_suma.pack(anchor="w", padx=30, pady=(0, 24))
 
-                ganancia = p.get("ganancia") or 0
-                info = (f"{p['cantidad']} ventas  •  "
-                        f"${p.get('total', 0):,.0f}  •  "
-                        f"🔒 ${ganancia:,.0f}")
-                ctk.CTkLabel(row, text=info, width=300,
-                             font=ctk.CTkFont(size=12), text_color=color,
-                             anchor="e").grid(row=0, column=2, sticky="e")
-        else:
-            ctk.CTkLabel(self.plat_frame,
-                         text="Sin ventas en este período",
-                         text_color=COLORS["text_dim"],
-                         font=ctk.CTkFont(size=13)).pack(pady=16)
+    def _card_rapida(self, parent, nombre):
+        c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=14, border_width=1,
+                         border_color=C_BORDER, height=122, cursor="hand2")
+        c.pack_propagate(False)
+        t = ctk.CTkLabel(c, text=nombre.upper(), font=_f(11, True), text_color=C_MUTED, anchor="w")
+        t.pack(anchor="w", padx=14, pady=(10, 0))
+        v = ctk.CTkLabel(c, text="$0", font=_f(20, True), text_color=C_TEXT, anchor="w")
+        v.pack(anchor="w", padx=14)
+        s1 = ctk.CTkLabel(c, text="", font=_f(11), text_color=C_TEXT2, anchor="w")
+        s1.pack(anchor="w", padx=14)
+        s2 = ctk.CTkLabel(c, text="", font=_f(11, True), text_color=COLORS["accent3"], anchor="w")
+        s2.pack(anchor="w", padx=14)
+        for w in (c, t, v, s1, s2):
+            w.bind("<Button-1>", lambda e, n=nombre: self._aplicar_periodo(n))
+        self.rapidos[nombre] = (v, s1, s2)
+        return c
 
-        # ── Historial total ──
-        self.all_tree.delete(*self.all_tree.get_children())
-        res_all = self.db.get_resumen_ventas("todo")
-        for p in res_all["por_plataforma"]:
-            ganancia = p.get("ganancia") or 0
-            self.all_tree.insert("", "end", values=(
-                p["nombre"],
-                p["cantidad"],
-                f"${p.get('total', 0):,.0f}",
-                f"${ganancia:,.0f}",
-            ))
+    # ───────────────────────────── datos ─────────────────────────────
+    def _refrescar_rapidos(self):
+        for n, (v, s1, s2) in self.rapidos.items():
+            d, h = rango_periodo(n)
+            r = self.db.get_reporte(d, h)["resumen"]
+            v.configure(text=money(r["vendido"]))
+            s1.configure(text=f"{r['n']} venta{'s' if r['n'] != 1 else ''}")
+            s2.configure(text=f"Ganancia {money(r['ganancia'])}")
 
-    def _fmt(self, fecha_str):
-        """YYYY-MM-DD → DD/MM/YYYY"""
+    def _aplicar_periodo(self, nombre):
+        self.periodo_actual = nombre
+        self.cb_periodo.set(nombre)
+        d, h = rango_periodo(nombre)
+        self.f_desde.set(d or "")
+        self.f_hasta.set(h or "")
+        self._cargar(d, h, nombre.lower() if nombre != "Todo" else "todo el historial", d, h)
+
+    def _filtrar_rango(self):
+        d = (self.f_desde.get() or "").strip()
+        h = (self.f_hasta.get() or "").strip()
+        if not d and not h:
+            self.lbl_periodo.configure(text="⚠️  Escribe o elige al menos una fecha (formato AAAA-MM-DD)",
+                                       text_color=C_BAD)
+            return
         try:
-            return datetime.strptime(fecha_str, "%Y-%m-%d").strftime("%d/%m/%Y")
-        except:
-            return fecha_str
+            for x in (d, h):
+                if x:
+                    datetime.strptime(x, "%Y-%m-%d")
+        except ValueError:
+            self.lbl_periodo.configure(text="⚠️  Fecha no válida. Usa el formato AAAA-MM-DD (ej. 2026-12-31)",
+                                       text_color=C_BAD)
+            return
+        if d and h and d > h:
+            self.lbl_periodo.configure(text="⚠️  La fecha 'Desde' no puede ser posterior a 'Hasta'",
+                                       text_color=C_BAD)
+            return
+        self.cb_periodo.set("Rango personalizado")
+        self._cargar(d or None, h or None, "rango", d, h)
+
+    def _cargar(self, d, h, nombre, dd, hh):
+        rep = self.db.get_reporte(d, h)
+        r = rep["resumen"]
+        if dd and hh:
+            etiqueta = f"del {_fecha_corta(dd)} al {_fecha_corta(hh)}" if dd != hh else f"el {_fecha_corta(dd)}"
+        elif dd:
+            etiqueta = f"desde el {_fecha_corta(dd)}"
+        elif hh:
+            etiqueta = f"hasta el {_fecha_corta(hh)}"
+        else:
+            etiqueta = "todo el historial"
+        pre = "" if nombre in ("rango", "todo el historial") else f"{nombre.capitalize()} · "
+        self.lbl_periodo.configure(text=f"📅  {pre}{etiqueta}", text_color=COLORS["accent3"])
+
+        def put(key, txt):
+            self.k[key].valor_label.configure(text=txt)
+        put("ventas", str(r["n"]))
+        put("vendido", money(r["vendido"]))
+        put("ganancia", money(r["ganancia"]))
+        put("costo", money(r["costo"]))
+        put("cobrado", money(r["cobrado"]))
+        put("g_cob", money(r["gan_cobrada"]))
+        put("porcobrar", money(r["por_cobrar"]))
+        put("g_pend", money(r["gan_pend"]))
+        self.lbl_nota.configure(
+            text=f"Cobradas: {r['n_cobrado']}   ·   Pendientes: {r['n_pend']}   ·   "
+                 f"Ganancia = precio de venta − costo de compra guardado al registrar la venta.")
+
+        for t in (self.t_plat, self.t_dia, self.t_det):
+            t.delete(*t.get_children())
+        for i, p in enumerate(rep["por_plataforma"]):
+            self.t_plat.insert("", "end", values=(p["nombre"], p["cantidad"], money(p["total"]),
+                               money(p["ganancia"]), money(p["por_cobrar"])),
+                               tags=("evenrow" if i % 2 == 0 else "oddrow",))
+        for i, p in enumerate(rep["por_dia"]):
+            self.t_dia.insert("", "end", values=(_fecha_corta(p["dia"]), p["cantidad"], money(p["total"]),
+                              money(p["ganancia"])), tags=("evenrow" if i % 2 == 0 else "oddrow",))
+        suma = 0.0
+        for i, x in enumerate(rep["detalle"]):
+            pend = x["estado_pago"] == "pendiente"
+            suma += x["precio_venta"] or 0
+            tags = ("evenrow" if i % 2 == 0 else "oddrow",) + (("pend",) if pend else ())
+            self.t_det.insert("", "end", values=(
+                _fecha_corta((x["fecha_registro"] or "")[:10]), x["numero_factura"] or "—", x["cliente"],
+                x["plataforma"], x["distribuidor"] or "—", money(x["precio_venta"]), money(x["costo"]),
+                money(x["ganancia"]), "Pendiente" if pend else "Cobrada"), tags=tags)
+        ok = abs(suma - r["vendido"]) < 0.01
+        self.lbl_suma.configure(
+            text=f"Suma del detalle: {money(suma)}  ({len(rep['detalle'])} ventas)  "
+                 f"{'✓ coincide con el total vendido' if ok else '⚠ NO coincide con el total'}",
+            text_color=C_OK if ok else C_BAD)
+
+    # compat: otras vistas pueden llamar a refresh
+    def refresh(self):
+        self._refrescar_rapidos()
+        self._aplicar_periodo(self.periodo_actual)

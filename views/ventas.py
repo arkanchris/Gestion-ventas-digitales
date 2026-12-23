@@ -1,10 +1,49 @@
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import messagebox
-from cliente_ui import ClientePicker
-from widgets import (COLORS, card, title_label, primary_btn, secondary_btn,
-                     entry_field, section_header, DateEntryWidget)
+from cliente_ui import (ClientePicker, boton, segmentado, _f,
+                        C_CARD, C_BORDER, C_ROW, C_TEXT, C_TEXT2, C_MUTED, C_OK, C_BAD)
+from widgets import COLORS, icon_chip, DateEntryWidget, entry_field as _entry_field
 from tirilla import generar_tirilla, generar_tirilla_multiple
+
+
+def entry_field(parent, placeholder="", **kw):
+    """Caja de texto con el estilo del resto del sistema."""
+    kw.setdefault("height", 40)
+    kw.setdefault("corner_radius", 10)
+    kw.setdefault("font", _f(13))
+    return _entry_field(parent, placeholder=placeholder, **kw)
+
+
+def _panel(parent, titulo, icono, color, sub=None):
+    """Tarjeta con título. Devuelve el área interior (rejilla de 4 columnas)."""
+    c = ctk.CTkFrame(parent, fg_color=C_CARD, corner_radius=16,
+                     border_width=1, border_color=C_BORDER)
+    c.pack(fill="x", padx=28, pady=(0, 12))
+    h = ctk.CTkFrame(c, fg_color="transparent")
+    h.pack(fill="x", padx=20, pady=(16, 4))
+    icon_chip(h, icono, color, size=34).pack(side="left", padx=(0, 12))
+    t = ctk.CTkFrame(h, fg_color="transparent")
+    t.pack(side="left")
+    ctk.CTkLabel(t, text=titulo, font=_f(16, True), text_color=C_TEXT, anchor="w").pack(anchor="w")
+    if sub:
+        ctk.CTkLabel(t, text=sub, font=_f(12), text_color=C_MUTED, anchor="w").pack(anchor="w")
+    body = ctk.CTkFrame(c, fg_color="transparent")
+    body.pack(fill="x", padx=14, pady=(2, 14))
+    for i in range(4):
+        body.grid_columnconfigure(i, weight=1, uniform="col")
+    return body
+
+
+def _campo(body, texto, fabrica, row, col, span=1, req=False):
+    """Etiqueta arriba + control abajo. `fabrica(parent)` crea el control."""
+    f = ctk.CTkFrame(body, fg_color="transparent")
+    f.grid(row=row, column=col, columnspan=span, sticky="ew", padx=6, pady=6)
+    ctk.CTkLabel(f, text=texto + (" *" if req else ""), anchor="w", font=_f(12, True),
+                 text_color=C_TEXT2).pack(fill="x", pady=(0, 4))
+    w = fabrica(f)
+    w.pack(fill="x")
+    return w
 
 
 class VentasView(ctk.CTkFrame):
@@ -34,66 +73,49 @@ class VentasView(ctk.CTkFrame):
 
         s = self.scroll
 
-        # ── Header ──
+        # ── Encabezado ──
         hdr = ctk.CTkFrame(s, fg_color="transparent")
-        hdr.pack(fill="x", padx=24, pady=(20, 4))
-        title_label(hdr, "💰  Nueva Venta", size=22).pack(side="left")
-        self.mode_label = ctk.CTkLabel(hdr, text="",
-                                        font=ctk.CTkFont(size=12),
-                                        text_color=COLORS["accent4"])
-        self.mode_label.pack(side="left", padx=14)
+        hdr.pack(fill="x", padx=28, pady=(24, 10))
+        izq = ctk.CTkFrame(hdr, fg_color="transparent")
+        izq.pack(side="left")
+        ctk.CTkLabel(izq, text="Nueva venta", font=_f(28, True), text_color=C_TEXT,
+                     anchor="w").pack(anchor="w")
+        ctk.CTkLabel(izq, text="Registra una venta y genera su tirilla", font=_f(14),
+                     text_color=C_TEXT2, anchor="w").pack(anchor="w")
+        self.mode_label = ctk.CTkLabel(hdr, text="", font=_f(13, True),
+                                       text_color=COLORS["accent4"])
+        self.mode_label.pack(side="left", padx=20)
 
-        # ── Selector de modo ──
-        modo_card = ctk.CTkFrame(s, fg_color="#123044", corner_radius=12,
-                                  border_width=1, border_color="#0ea5a4")
-        modo_card.pack(fill="x", padx=24, pady=(0, 8))
-        mi = ctk.CTkFrame(modo_card, fg_color="transparent")
-        mi.pack(fill="x", padx=16, pady=10)
-        ctk.CTkLabel(mi, text="Tipo de venta:",
-                     font=ctk.CTkFont(size=13, weight="bold"),
-                     text_color=COLORS["accent2"]).pack(side="left", padx=(0, 14))
+        # Selector de modo (pastillas)
         multi = self.modo_multiple.get()
-        ctk.CTkButton(mi, text="📄  Venta Simple",
-                      command=lambda: self._set_modo(False),
-                      height=34, corner_radius=8, width=180,
-                      fg_color=COLORS["accent"] if not multi else COLORS["border"],
-                      hover_color="#0b8482",
-                      font=ctk.CTkFont(size=12, weight="bold"),
-                      text_color="white").pack(side="left", padx=(0, 8))
-        ctk.CTkButton(mi, text="📦  Venta Múltiple",
-                      command=lambda: self._set_modo(True),
-                      height=34, corner_radius=8, width=200,
-                      fg_color=COLORS["accent"] if multi else COLORS["border"],
-                      hover_color="#0b8482",
-                      font=ctk.CTkFont(size=12, weight="bold"),
-                      text_color="white").pack(side="left")
+        sel = ctk.CTkFrame(hdr, fg_color=C_CARD, corner_radius=12,
+                           border_width=1, border_color=C_BORDER)
+        sel.pack(side="right")
+        for txt, es_multi in (("📄  Venta simple", False), ("📦  Venta múltiple", True)):
+            activo = (multi == es_multi)
+            ctk.CTkButton(
+                sel, text=txt, command=lambda m=es_multi: self._set_modo(m),
+                height=36, width=160, corner_radius=9, font=_f(13, True),
+                fg_color=COLORS["accent"] if activo else "transparent",
+                hover_color="#0b8482" if activo else C_BORDER,
+                text_color="#04110f" if activo else C_TEXT2
+            ).pack(side="left", padx=4, pady=4)
 
         # ── Datos del cliente ──
-        section_header(s, "📋  Datos del Cliente")
-        cf = card(s)
-        cf.pack(fill="x", padx=24, pady=4)
-
-        # Fila 1: Cliente + Teléfono (auto)
-        r1 = _row(cf)
-        _lbl(r1, "Cliente *", 0)
-        self.e_cliente = ClientePicker(r1, self.db, placeholder="Escribe o busca el cliente (nombre, teléfono o ID)", libre=True)
-        self.e_cliente.grid(row=0, column=1, sticky="ew", padx=(8, 20))
-        _lbl(r1, "Teléfono", 2)
-        self.e_telefono = entry_field(r1, placeholder="Se carga con el distribuidor")
-        self.e_telefono.grid(row=0, column=3, sticky="ew", padx=(8, 0))
-
-        # Fila 2: Orden + Distribuidor
-        r2 = _row(cf)
-        _lbl(r2, "Orden Compra", 0)
-        self.e_orden = entry_field(r2, placeholder="# de orden o compra")
-        self.e_orden.grid(row=0, column=1, sticky="ew", padx=(8, 20))
-        _lbl(r2, "Distribuidor", 2)
+        b = _panel(s, "Datos del cliente", "👤", COLORS["accent2"],
+                   "Busca un cliente existente o escribe uno nuevo")
+        self.e_cliente = _campo(b, "Cliente", lambda p: ClientePicker(
+            p, self.db, placeholder="Escribe o busca (nombre, teléfono o ID)", libre=True),
+            0, 0, 2, req=True)
+        self.e_telefono = _campo(b, "Teléfono", lambda p: entry_field(
+            p, placeholder="Se carga con el distribuidor"), 0, 2, 2)
+        self.e_orden = _campo(b, "Orden de compra", lambda p: entry_field(
+            p, placeholder="# de orden o compra"), 1, 0, 2)
         proveedores      = self.db.get_proveedores(solo_activos=True)
         prov_names       = ["— Sin distribuidor —"] + [p["nombre"] for p in proveedores]
         self.prov_map    = {p["nombre"]: p["id"]       for p in proveedores}
         self.prov_tel    = {p["nombre"]: p.get("telefono", "") for p in proveedores}
-        self.e_proveedor = _combo(r2, prov_names)
-        self.e_proveedor.grid(row=0, column=3, sticky="ew", padx=(8, 0))
+        self.e_proveedor = _campo(b, "Distribuidor", lambda p: _combo(p, prov_names), 1, 2, 2)
         # ▶ Auto-fill teléfono al cambiar distribuidor
         self.e_proveedor.configure(command=self._on_distribuidor_change)
 
@@ -112,73 +134,42 @@ class VentasView(ctk.CTkFrame):
         if tel:
             self.e_telefono.insert(0, tel)
 
+    def _notas_box(self, parent, alto=76):
+        return ctk.CTkTextbox(parent, height=alto, fg_color=COLORS["input_bg"],
+                              border_color=C_BORDER, border_width=1, font=_f(13),
+                              text_color=C_TEXT, corner_radius=10)
+
     # ═══════════════════════════════════════════════════════════
     #  MODO SIMPLE
     # ═══════════════════════════════════════════════════════════
     def _build_single_area(self, s):
-        section_header(s, "📺  Plataforma")
-        pf = card(s)
-        pf.pack(fill="x", padx=24, pady=4)
-        r3 = _row(pf)
-        _lbl(r3, "Plataforma *", 0)
-        plataformas      = self.db.get_plataformas(solo_activas=True)
-        self.plat_map    = {p["nombre"]: p["id"]          for p in plataformas}
-        self.plat_precio = {p["nombre"]: p["precio_venta"] for p in plataformas}
-        self.e_plataforma = _combo(r3, [p["nombre"] for p in plataformas] or ["—"])
-        self.e_plataforma.grid(row=0, column=1, sticky="ew", padx=(8, 0))
+        plataformas       = self.db.get_plataformas(solo_activas=True)
+        self.plat_map     = {p["nombre"]: p["id"]          for p in plataformas}
+        self.plat_precio  = {p["nombre"]: p["precio_venta"] for p in plataformas}
+
+        b = _panel(s, "Plataforma y acceso", "📺", COLORS["accent"],
+                   "Qué se vende y los datos de la cuenta")
+        self.e_plataforma = _campo(b, "Plataforma", lambda p: _combo(
+            p, [x["nombre"] for x in plataformas] or ["—"]), 0, 0, 2, req=True)
         self.e_plataforma.configure(command=self._on_plataforma_change)
+        self.e_perfil = _campo(b, "Perfil", lambda p: entry_field(p, placeholder="Perfil"), 0, 2)
+        self.e_pin = _campo(b, "PIN", lambda p: entry_field(p, placeholder="PIN"), 0, 3)
+        self.e_correo = _campo(b, "Correo / usuario", lambda p: entry_field(
+            p, placeholder="correo@ejemplo.com"), 1, 0, 2)
+        self.e_password = _campo(b, "Contraseña", lambda p: entry_field(
+            p, placeholder="Contraseña"), 1, 2, 2)
 
-        # ── DATOS DE ACCESO — layout compacto ──
-        section_header(s, "🔐  Datos de Acceso")
-        af = card(s)
-        af.pack(fill="x", padx=24, pady=4)
-
-        # Fila A: Correo (más ancho) | Contraseña | PIN (corto) | Perfil (corto)
-        ra = ctk.CTkFrame(af, fg_color="transparent")
-        ra.pack(fill="x", padx=16, pady=10)
-        # columnas: label(0) correo(1) | label(2) pass(3) | label(4) pin(5) | label(6) perfil(7)
-        ra.grid_columnconfigure(1, weight=3)   # correo — más ancho
-        ra.grid_columnconfigure(3, weight=3)   # contraseña
-        ra.grid_columnconfigure(5, weight=1)   # pin — corto
-        ra.grid_columnconfigure(7, weight=1)   # perfil — corto
-
-        _lbl2(ra, "Correo/Usuario", 0)
-        self.e_correo = entry_field(ra, placeholder="correo@ejemplo.com")
-        self.e_correo.grid(row=0, column=1, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "Contraseña", 2)
-        self.e_password = entry_field(ra, placeholder="Contraseña")
-        self.e_password.grid(row=0, column=3, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "PIN", 4)
-        self.e_pin = entry_field(ra, placeholder="PIN")
-        self.e_pin.grid(row=0, column=5, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "Perfil", 6)
-        self.e_perfil = entry_field(ra, placeholder="Perfil")
-        self.e_perfil.grid(row=0, column=7, sticky="ew", padx=(6, 0))
-
-        # ── Precio y Fechas ──
-        section_header(s, "💲  Precio y Fechas")
-        ff = card(s)
-        ff.pack(fill="x", padx=24, pady=4)
-
-        r5 = ctk.CTkFrame(ff, fg_color="transparent")
-        r5.pack(fill="x", padx=16, pady=8)
-        for c in (1, 3, 5):
-            r5.grid_columnconfigure(c, weight=1)
-
-        _lbl(r5, "Precio Venta *", 0)
-        self.e_precio = entry_field(r5, placeholder="0.00")
-        self.e_precio.grid(row=0, column=1, sticky="ew", padx=(8, 20))
-
-        _lbl(r5, "F. Activación", 2)
-        self.e_fecha_act = DateEntryWidget(r5)
-        self.e_fecha_act.grid(row=0, column=3, sticky="ew", padx=(8, 20))
-
-        _lbl(r5, "F. Vencimiento", 4)
-        self.e_fecha_venc = DateEntryWidget(r5)
-        self.e_fecha_venc.grid(row=0, column=5, sticky="ew", padx=(8, 0))
+        b = _panel(s, "Precio y fechas", "💲", COLORS["accent4"],
+                   "El estado de pago es interno (no sale en la tirilla)")
+        self.e_precio = _campo(b, "Precio de venta", lambda p: entry_field(
+            p, placeholder="0.00"), 0, 0, req=True)
+        self.e_fecha_act = _campo(b, "Fecha de activación", lambda p: DateEntryWidget(
+            p, height=40, corner_radius=10), 0, 1)
+        self.e_fecha_venc = _campo(b, "Fecha de vencimiento", lambda p: DateEntryWidget(
+            p, height=40, corner_radius=10), 0, 2)
+        self.estado_pago = _campo(b, "🔒 Estado de pago", lambda p: segmentado(
+            p, ["pagada", "pendiente"], None), 0, 3)
+        self.estado_pago.set("pagada")
 
         # Fecha activación = hoy por defecto
         from datetime import date
@@ -192,109 +183,49 @@ class VentasView(ctk.CTkFrame):
                 self.e_precio.delete(0, "end")
                 self.e_precio.insert(0, str(int(p0)))
 
-        r6 = ctk.CTkFrame(ff, fg_color="transparent")
-        r6.pack(fill="x", padx=16, pady=(0, 10))
-        ctk.CTkLabel(r6, text="🔒 Estado de Pago (interno)",
-                     font=ctk.CTkFont(size=13), text_color=COLORS["text_dim"]).pack(side="left")
-        self.estado_pago = ctk.CTkSegmentedButton(
-            r6, values=["pagada", "pendiente"],
-            selected_color=COLORS["accent"], selected_hover_color="#0b8482",
-            unselected_color=COLORS["border"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"])
-        self.estado_pago.set("pagada")
-        self.estado_pago.pack(side="left", padx=14)
-
-        section_header(s, "📝  Notas")
-        nf = card(s)
-        nf.pack(fill="x", padx=24, pady=4)
-        self.e_notas = ctk.CTkTextbox(nf, height=70, fg_color="#0a1620",
-                                       border_color=COLORS["border"], border_width=1,
-                                       font=ctk.CTkFont(size=13), text_color="#ffffff",
-                                       corner_radius=8)
-        self.e_notas.pack(fill="x", padx=16, pady=10)
+        b = _panel(s, "Notas", "📝", COLORS["accent2"], "Opcional")
+        self.e_notas = _campo(b, "Observaciones", lambda p: self._notas_box(p), 0, 0, 4)
 
         bf = ctk.CTkFrame(s, fg_color="transparent")
-        bf.pack(fill="x", padx=24, pady=14)
-        primary_btn(bf, "💾  Guardar Venta",
-                    command=self._guardar_simple).pack(side="left", padx=(0, 8))
-        secondary_btn(bf, "✕  Cancelar",
-                      command=self._limpiar).pack(side="left")
+        bf.pack(fill="x", padx=28, pady=(4, 28))
+        boton(bf, "💾  Guardar venta", self._guardar_simple, "primary", 190).pack(side="left", padx=(0, 8))
+        boton(bf, "✕  Cancelar", self._limpiar, "ghost", 130).pack(side="left")
 
     # ═══════════════════════════════════════════════════════════
     #  MODO MÚLTIPLE
     # ═══════════════════════════════════════════════════════════
     def _build_multiple_area(self, s):
         if self.editing_item is not None:
-            sec_title = f"✏️  Editando Plataforma #{self.editing_item + 1} del Pedido"
+            sec_title = f"Editando plataforma #{self.editing_item + 1} del pedido"
         else:
-            sec_title = "📺  Agregar Plataforma al Pedido"
-        section_header(s, sec_title)
+            sec_title = "Agregar plataforma al pedido"
 
-        pf = card(s)
-        pf.pack(fill="x", padx=24, pady=4)
-
-        r3 = _row(pf)
-        _lbl(r3, "Plataforma *", 0)
         plataformas        = self.db.get_plataformas(solo_activas=True)
         self.plat_map      = {p["nombre"]: p["id"]          for p in plataformas}
         self.plat_precio_m = {p["nombre"]: p["precio_venta"] for p in plataformas}
-        self.m_plataforma  = _combo(r3, [p["nombre"] for p in plataformas] or ["—"])
-        self.m_plataforma.grid(row=0, column=1, sticky="ew", padx=(8, 20))
+
+        b = _panel(s, sec_title, "📺", COLORS["accent"],
+                   "Rellena una plataforma y agrégala. Repite por cada una.")
+        self.m_plataforma = _campo(b, "Plataforma", lambda p: _combo(
+            p, [x["nombre"] for x in plataformas] or ["—"]), 0, 0, 2, req=True)
         self.m_plataforma.configure(command=self._on_m_plataforma_change)
-
-        # ── Datos de acceso compactos ──
-        ra = ctk.CTkFrame(pf, fg_color="transparent")
-        ra.pack(fill="x", padx=16, pady=8)
-        ra.grid_columnconfigure(1, weight=3)
-        ra.grid_columnconfigure(3, weight=3)
-        ra.grid_columnconfigure(5, weight=1)
-        ra.grid_columnconfigure(7, weight=1)
-
-        _lbl2(ra, "Correo/Usuario", 0)
-        self.m_correo = entry_field(ra, placeholder="correo@ejemplo.com")
-        self.m_correo.grid(row=0, column=1, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "Contraseña", 2)
-        self.m_password = entry_field(ra, placeholder="Contraseña")
-        self.m_password.grid(row=0, column=3, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "PIN", 4)
-        self.m_pin = entry_field(ra, placeholder="PIN")
-        self.m_pin.grid(row=0, column=5, sticky="ew", padx=(6, 14))
-
-        _lbl2(ra, "Perfil", 6)
-        self.m_perfil = entry_field(ra, placeholder="Perfil")
-        self.m_perfil.grid(row=0, column=7, sticky="ew", padx=(6, 0))
-
-        r5 = ctk.CTkFrame(pf, fg_color="transparent")
-        r5.pack(fill="x", padx=16, pady=8)
-        for c in (1, 3, 5):
-            r5.grid_columnconfigure(c, weight=1)
-        _lbl(r5, "Precio *", 0)
-        self.m_precio = entry_field(r5, placeholder="0.00")
-        self.m_precio.grid(row=0, column=1, sticky="ew", padx=(8, 20))
-        _lbl(r5, "F. Activación", 2)
-        self.m_fecha_act = DateEntryWidget(r5)
-        self.m_fecha_act.grid(row=0, column=3, sticky="ew", padx=(8, 20))
-        _lbl(r5, "F. Vencimiento", 4)
-        self.m_fecha_venc = DateEntryWidget(r5)
-        self.m_fecha_venc.grid(row=0, column=5, sticky="ew", padx=(8, 0))
-
-        r5b = ctk.CTkFrame(pf, fg_color="transparent")
-        r5b.pack(fill="x", padx=16, pady=(0, 8))
-        ctk.CTkLabel(r5b, text="🔒 Estado:", font=ctk.CTkFont(size=13),
-                     text_color=COLORS["text_dim"]).pack(side="left")
-        self.m_estado = ctk.CTkSegmentedButton(
-            r5b, values=["pagada", "pendiente"],
-            selected_color=COLORS["accent"], selected_hover_color="#0b8482",
-            unselected_color=COLORS["border"],
-            font=ctk.CTkFont(size=13), text_color=COLORS["text"])
+        self.m_perfil = _campo(b, "Perfil", lambda p: entry_field(p, placeholder="Perfil"), 0, 2)
+        self.m_pin = _campo(b, "PIN", lambda p: entry_field(p, placeholder="PIN"), 0, 3)
+        self.m_correo = _campo(b, "Correo / usuario", lambda p: entry_field(
+            p, placeholder="correo@ejemplo.com"), 1, 0, 2)
+        self.m_password = _campo(b, "Contraseña", lambda p: entry_field(
+            p, placeholder="Contraseña"), 1, 2, 2)
+        self.m_precio = _campo(b, "Precio", lambda p: entry_field(p, placeholder="0.00"),
+                               2, 0, req=True)
+        self.m_fecha_act = _campo(b, "Fecha de activación", lambda p: DateEntryWidget(
+            p, height=40, corner_radius=10), 2, 1)
+        self.m_fecha_venc = _campo(b, "Fecha de vencimiento", lambda p: DateEntryWidget(
+            p, height=40, corner_radius=10), 2, 2)
+        self.m_estado = _campo(b, "🔒 Estado de pago", lambda p: segmentado(
+            p, ["pagada", "pendiente"], None), 2, 3)
         self.m_estado.set("pagada")
-        self.m_estado.pack(side="left", padx=10)
-        ctk.CTkLabel(r5b, text="Notas:", font=ctk.CTkFont(size=13),
-                     text_color=COLORS["text_dim"]).pack(side="left", padx=(20, 6))
-        self.m_notas = entry_field(r5b, placeholder="Opcional")
-        self.m_notas.pack(side="left", fill="x", expand=True)
+        self.m_notas = _campo(b, "Notas de esta plataforma", lambda p: entry_field(
+            p, placeholder="Opcional"), 3, 0, 4)
 
         # Precargar si está editando
         if self.editing_item is not None:
@@ -320,59 +251,36 @@ class VentasView(ctk.CTkFrame):
                     self.m_precio.insert(0, str(int(p0)))
 
         # Botón agregar / guardar edición
-        add_f = ctk.CTkFrame(pf, fg_color="transparent")
-        add_f.pack(fill="x", padx=16, pady=(0, 12))
+        add_f = ctk.CTkFrame(b, fg_color="transparent")
+        add_f.grid(row=4, column=0, columnspan=4, sticky="w", padx=6, pady=(8, 4))
         if self.editing_item is not None:
-            ctk.CTkButton(add_f, text="💾  Guardar cambios",
-                          command=self._guardar_edicion_item,
-                          height=38, corner_radius=8,
-                          fg_color="#0e6027", hover_color="#0b4d1f",
-                          font=ctk.CTkFont(size=13, weight="bold"),
-                          text_color="white").pack(side="left", padx=(0, 8))
-            secondary_btn(add_f, "✕  Cancelar edición",
-                          command=self._cancelar_edicion_item,
-                          height=38).pack(side="left")
+            boton(add_f, "💾  Guardar cambios", self._guardar_edicion_item,
+                  "primary", 180).pack(side="left", padx=(0, 8))
+            boton(add_f, "✕  Cancelar edición", self._cancelar_edicion_item,
+                  "ghost", 170).pack(side="left")
         else:
-            ctk.CTkButton(add_f, text="➕  Agregar esta plataforma al pedido",
-                          command=self._agregar_item,
-                          height=38, corner_radius=8,
-                          fg_color="#4c3fa8", hover_color="#3c3186",
-                          font=ctk.CTkFont(size=13, weight="bold"),
-                          text_color="white").pack(side="left")
-            ctk.CTkLabel(add_f,
-                         text="← Rellena y haz clic para agregar. Repite por cada plataforma.",
-                         font=ctk.CTkFont(size=11), text_color="#2c4a5c"
-                         ).pack(side="left", padx=12)
+            boton(add_f, "➕  Agregar esta plataforma al pedido", self._agregar_item,
+                  "primary", 290).pack(side="left")
 
         # Lista de plataformas
-        section_header(s, "🛒  Plataformas en este Pedido")
-        self.items_frame = card(s)
-        self.items_frame.pack(fill="x", padx=24, pady=4)
+        lb = _panel(s, "Plataformas en este pedido", "🛒", COLORS["accent2"])
+        self.items_frame = ctk.CTkFrame(lb, fg_color="transparent")
+        self.items_frame.grid(row=0, column=0, columnspan=4, sticky="ew", padx=6)
         self._refresh_items_list()
 
         # Notas generales
-        section_header(s, "📝  Notas Generales del Pedido")
-        nf = card(s)
-        nf.pack(fill="x", padx=24, pady=4)
-        self.e_notas_gral = ctk.CTkTextbox(
-            nf, height=60, fg_color="#0a1620",
-            border_color=COLORS["border"], border_width=1,
-            font=ctk.CTkFont(size=13), text_color="#ffffff", corner_radius=8)
-        self.e_notas_gral.pack(fill="x", padx=16, pady=10)
+        nb = _panel(s, "Notas generales del pedido", "📝", COLORS["accent4"], "Opcional")
+        self.e_notas_gral = _campo(nb, "Observaciones", lambda p: self._notas_box(p, 64),
+                                   0, 0, 4)
 
         bf = ctk.CTkFrame(s, fg_color="transparent")
-        bf.pack(fill="x", padx=24, pady=14)
-        ctk.CTkButton(bf, text="💾  GUARDAR PEDIDO COMPLETO Y GENERAR TIRILLA",
-                      command=self._guardar_multiple,
-                      height=44, corner_radius=10,
-                      fg_color="#0ea5a4", hover_color="#0b8482",
-                      font=ctk.CTkFont(size=14, weight="bold"),
-                      text_color="white").pack(side="left", padx=(0, 10))
-        secondary_btn(bf, "✕  Cancelar todo",
-                      command=self._limpiar).pack(side="left")
+        bf.pack(fill="x", padx=28, pady=(4, 28))
+        boton(bf, "💾  Guardar pedido y generar tirilla", self._guardar_multiple,
+              "primary", 330).pack(side="left", padx=(0, 8))
+        boton(bf, "✕  Cancelar todo", self._limpiar, "ghost", 150).pack(side="left")
 
     # ═══════════════════════════════════════════════════════════
-    #  LISTA DE ITEMS — centrada y alineada
+    #  LISTA DE ITEMS
     # ═══════════════════════════════════════════════════════════
     def _refresh_items_list(self):
         for w in self.items_frame.winfo_children():
@@ -380,72 +288,60 @@ class VentasView(ctk.CTkFrame):
 
         if not self.items_multiple:
             ctk.CTkLabel(self.items_frame,
-                         text="Aún no agregaste ninguna plataforma. Rellena el formulario arriba.",
-                         font=ctk.CTkFont(size=12), text_color=COLORS["text_dim"]
-                         ).pack(padx=16, pady=16)
+                         text="Aún no agregaste ninguna plataforma. Rellena el formulario de arriba.",
+                         font=_f(13), text_color=C_MUTED).pack(padx=16, pady=18)
             return
 
-        COL_W   = [30, 140, 170, 110, 60, 80, 85, 95, 60, 60]
-        HEADERS = ["#","Plataforma","Correo","Contraseña","PIN",
-                   "Perfil","Precio","Vence","✏️","🗑"]
-
-        hdr = ctk.CTkFrame(self.items_frame, fg_color=COLORS["bg_sidebar"], corner_radius=8)
-        hdr.pack(fill="x", padx=10, pady=(8, 2))
-        for col, (txt, w) in enumerate(zip(HEADERS, COL_W)):
-            ctk.CTkLabel(hdr, text=txt, width=w, anchor="center",
-                         font=ctk.CTkFont(size=11, weight="bold"),
-                         text_color=COLORS["text_dim"]
-                         ).grid(row=0, column=col, padx=3, pady=6, sticky="ew")
-            hdr.grid_columnconfigure(col, minsize=w)
+        # (encabezado, ancho mínimo)
+        COLS = [("#", 34), ("PLATAFORMA", 150), ("CORREO", 170), ("CONTRASEÑA", 110),
+                ("PIN", 60), ("PERFIL", 80), ("PRECIO", 90), ("VENCE", 100), ("", 96)]
+        tabla = ctk.CTkFrame(self.items_frame, fg_color="transparent")
+        tabla.pack(fill="x")
+        for c, (txt, w) in enumerate(COLS):
+            tabla.grid_columnconfigure(c, weight=1, minsize=w)
+            ctk.CTkLabel(tabla, text=txt, font=_f(11, True), text_color=C_MUTED,
+                         anchor="w").grid(row=0, column=c, sticky="ew", padx=8, pady=(4, 8))
+        ctk.CTkFrame(tabla, height=1, fg_color=C_BORDER).grid(
+            row=1, column=0, columnspan=len(COLS), sticky="ew")
 
         total = 0
+        r = 2
         for i, item in enumerate(self.items_multiple):
-            bg  = "#0a1620" if i % 2 == 0 else "#0e1a22"
-            row = ctk.CTkFrame(self.items_frame, fg_color=bg, corner_radius=6)
-            row.pack(fill="x", padx=10, pady=1)
             total += item.get("precio_venta", 0)
-
-            if self.editing_item == i:
-                row.configure(fg_color="#123044",
-                              border_color=COLORS["accent"], border_width=1)
-
             vals = [
-                str(i+1),
-                item.get("plat_nombre","")[:16],
-                item.get("correo_usuario","")[:20],
-                item.get("contrasena","")[:14],
-                item.get("pin","")[:8],
-                item.get("perfil","")[:8],
-                f"${item.get('precio_venta',0):,.0f}",
-                item.get("fecha_vencimiento","—"),
+                str(i + 1),
+                item.get("plat_nombre", "")[:18],
+                item.get("correo_usuario", "")[:24],
+                item.get("contrasena", "")[:14],
+                item.get("pin", "")[:8],
+                item.get("perfil", "")[:10],
+                f"${item.get('precio_venta', 0):,.0f}",
+                item.get("fecha_vencimiento", "") or "—",
             ]
-            for col, (txt, w) in enumerate(zip(vals, COL_W)):
-                ctk.CTkLabel(row, text=txt, width=w, anchor="center",
-                             font=ctk.CTkFont(size=12), text_color=COLORS["text"]
-                             ).grid(row=0, column=col, padx=3, pady=7, sticky="ew")
-                row.grid_columnconfigure(col, minsize=w)
+            editando = (self.editing_item == i)
+            for c, txt in enumerate(vals):
+                ctk.CTkLabel(tabla, text=txt, font=_f(13, c in (1, 6)),
+                             text_color=COLORS["accent3"] if editando else C_TEXT,
+                             anchor="w").grid(row=r, column=c, sticky="ew", padx=8, pady=10)
+            acc = ctk.CTkFrame(tabla, fg_color="transparent")
+            acc.grid(row=r, column=len(vals), sticky="e", padx=4)
+            ctk.CTkButton(acc, text="✏️", width=40, height=30, corner_radius=8,
+                          fg_color=COLORS["accent"], hover_color="#0b8482", font=_f(12),
+                          command=lambda ix=i: self._editar_item(ix)).pack(side="left", padx=2)
+            ctk.CTkButton(acc, text="✕", width=40, height=30, corner_radius=8,
+                          fg_color="transparent", border_width=1, border_color="#5a2a37",
+                          hover_color="#3a1f29", text_color=C_BAD, font=_f(12, True),
+                          command=lambda ix=i: self._quitar_item(ix)).pack(side="left", padx=2)
+            ctk.CTkFrame(tabla, height=1, fg_color=C_BORDER).grid(
+                row=r + 1, column=0, columnspan=len(COLS), sticky="ew")
+            r += 2
 
-            idx = i
-            ctk.CTkButton(row, text="✏️", width=COL_W[8], height=28,
-                          corner_radius=6, fg_color=COLORS["accent"],
-                          hover_color="#0b8482", font=ctk.CTkFont(size=11),
-                          command=lambda ix=idx: self._editar_item(ix)
-                          ).grid(row=0, column=8, padx=3, pady=4)
-            ctk.CTkButton(row, text="✕", width=COL_W[9], height=28,
-                          corner_radius=6, fg_color=COLORS["red"],
-                          hover_color="#c7425a", font=ctk.CTkFont(size=11),
-                          command=lambda ix=idx: self._quitar_item(ix)
-                          ).grid(row=0, column=9, padx=(3, 6), pady=4)
-
-        tf = ctk.CTkFrame(self.items_frame, fg_color="#123044", corner_radius=8)
-        tf.pack(fill="x", padx=10, pady=(4, 10))
-        ctk.CTkLabel(tf, text=f"  {len(self.items_multiple)} plataforma(s) en el pedido",
-                     font=ctk.CTkFont(size=12), text_color=COLORS["text_dim"]
-                     ).pack(side="left", padx=12, pady=8)
-        ctk.CTkLabel(tf, text=f"TOTAL:  ${total:,.0f}",
-                     font=ctk.CTkFont(size=14, weight="bold"),
-                     text_color=COLORS["accent3"]
-                     ).pack(side="right", padx=16, pady=8)
+        tf = ctk.CTkFrame(self.items_frame, fg_color=C_ROW, corner_radius=10)
+        tf.pack(fill="x", pady=(10, 4))
+        ctk.CTkLabel(tf, text=f"{len(self.items_multiple)} plataforma(s) en el pedido",
+                     font=_f(13), text_color=C_TEXT2).pack(side="left", padx=16, pady=12)
+        ctk.CTkLabel(tf, text=f"TOTAL   ${total:,.0f}", font=_f(18, True),
+                     text_color=COLORS["accent3"]).pack(side="right", padx=18, pady=12)
 
     # ═══════════════════════════════════════════════════════════
     #  AUTO-FILL PRECIO
@@ -695,30 +591,13 @@ class VentasView(ctk.CTkFrame):
 
 
 # ── UI helpers ────────────────────────────────────────────────
-def _row(parent, cols=4):
-    f = ctk.CTkFrame(parent, fg_color="transparent")
-    f.pack(fill="x", padx=16, pady=8)
-    for c in range(1, cols * 2, 2):
-        f.grid_columnconfigure(c, weight=1)
-    return f
-
-def _lbl(parent, text, col, width=115):
-    ctk.CTkLabel(parent, text=text, anchor="w", width=width,
-                 font=ctk.CTkFont(size=13),
-                 text_color=COLORS["text_dim"]).grid(row=0, column=col, sticky="w")
-
-def _lbl2(parent, text, col, width=90):
-    """Label más compacto para la fila de datos de acceso."""
-    ctk.CTkLabel(parent, text=text, anchor="w", width=width,
-                 font=ctk.CTkFont(size=12),
-                 text_color=COLORS["text_dim"]).grid(row=0, column=col, sticky="w", padx=(4,0))
-
 def _combo(parent, values):
     return ctk.CTkComboBox(
-        parent, values=values, height=38, corner_radius=8,
-        fg_color="#0a1620", border_color=COLORS["border"],
-        button_color=COLORS["accent"],
-        font=ctk.CTkFont(size=13), text_color="#ffffff")
+        parent, values=values, height=40, corner_radius=10,
+        fg_color=COLORS["input_bg"], border_color=C_BORDER, border_width=1,
+        button_color=COLORS["accent"], button_hover_color="#0b8482",
+        dropdown_fg_color=C_CARD, dropdown_hover_color=C_BORDER,
+        font=_f(13), dropdown_font=_f(13), text_color=C_TEXT)
 
 def _set_e(entry, value):
     entry.delete(0, "end")

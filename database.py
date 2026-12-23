@@ -98,6 +98,14 @@ class Database(ClientesMixin):
                 (k, v))
 
         self._init_clientes(conn)
+        # Migración: guardar el costo de compra al momento de la venta (ganancia exacta)
+        try:
+            c.execute("ALTER TABLE ventas ADD COLUMN costo_compra REAL")
+        except Exception:
+            pass
+        c.execute("""UPDATE ventas SET costo_compra=
+            COALESCE((SELECT costo_compra FROM plataformas WHERE id=ventas.plataforma_id),0)
+            WHERE costo_compra IS NULL""")
         conn.commit()
         conn.close()
 
@@ -178,6 +186,11 @@ class Database(ClientesMixin):
         conn.commit(); conn.close()
 
     # ── VENTAS ───────────────────────────────────────────────
+    @staticmethod
+    def _costo_plataforma(conn, plataforma_id):
+        r = conn.execute("SELECT costo_compra FROM plataformas WHERE id=?", (plataforma_id,)).fetchone()
+        return (r[0] or 0) if r else 0
+
     def add_venta(self, data):
         conn    = self.get_conn()
         factura = self.next_factura()
@@ -185,14 +198,15 @@ class Database(ClientesMixin):
         conn.execute("""INSERT INTO ventas
             (numero_factura,cliente,perfil,telefono,plataforma_id,orden_compra,
              correo_usuario,proveedor_id,contrasena,pin,precio_venta,
-             fecha_activacion,fecha_vencimiento,notas,estado_pago,fecha_registro,cliente_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             fecha_activacion,fecha_vencimiento,notas,estado_pago,fecha_registro,cliente_id,costo_compra)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (factura, data["cliente"], data["perfil"], data["telefono"],
              data["plataforma_id"], data["orden_compra"], data["correo_usuario"],
              data["proveedor_id"], data["contrasena"], data["pin"],
              data["precio_venta"], data["fecha_activacion"],
              data["fecha_vencimiento"], data["notas"], data["estado_pago"],
-             datetime.now().strftime("%Y-%m-%d %H:%M:%S"), cliente_id))
+             datetime.now().strftime("%Y-%m-%d %H:%M:%S"), cliente_id,
+             self._costo_plataforma(conn, data["plataforma_id"])))
         vid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
         conn.commit(); conn.close()
         return vid, factura
@@ -253,6 +267,8 @@ class Database(ClientesMixin):
 
     def update_venta(self, vid, data):
         conn = self.get_conn()
+        antes = conn.execute("SELECT plataforma_id, costo_compra FROM ventas WHERE id=?",
+                             (vid,)).fetchone()
         conn.execute("""UPDATE ventas SET
             cliente=?,perfil=?,telefono=?,plataforma_id=?,orden_compra=?,
             correo_usuario=?,proveedor_id=?,contrasena=?,pin=?,precio_venta=?,
@@ -263,6 +279,10 @@ class Database(ClientesMixin):
              data["proveedor_id"], data["contrasena"], data["pin"],
              data["precio_venta"], data["fecha_activacion"],
              data["fecha_vencimiento"], data["notas"], data["estado_pago"], vid))
+        if (antes is None or antes["costo_compra"] is None
+                or antes["plataforma_id"] != data["plataforma_id"]):
+            conn.execute("UPDATE ventas SET costo_compra=? WHERE id=?",
+                         (self._costo_plataforma(conn, data["plataforma_id"]), vid))
         cid = data.get("cliente_id") or self.resolver_cliente(data["cliente"])
         if cid:
             conn.execute("UPDATE ventas SET cliente_id=? WHERE id=?", (cid, vid))
@@ -319,6 +339,53 @@ class Database(ClientesMixin):
             "cantidad":       total["cantidad"],
             "por_plataforma": [dict(r) for r in por_plat],
         }
+
+    def get_reporte(self, desde=None, hasta=None):
+        """Reporte financiero EXACTO. Fechas 'YYYY-MM-DD' inclusivas (None = sin límite).
+        Fecha de la venta = día en que se registró. Ganancia = precio - costo guardado
+        en la venta. 'Cobrado' = estado pagada; 'Por cobrar' = estado pendiente."""
+        cond, par = ["1=1"], []
+        if desde:
+            cond.append("substr(v.fecha_registro,1,10) >= ?"); par.append(desde)
+        if hasta:
+            cond.append("substr(v.fecha_registro,1,10) <= ?"); par.append(hasta)
+        where = " AND ".join(cond)
+        gan = "(COALESCE(v.precio_venta,0) - COALESCE(v.costo_compra,0))"
+        conn = self.get_conn()
+        r = conn.execute(f"""
+            SELECT COUNT(*) n,
+              COALESCE(SUM(v.precio_venta),0) vendido,
+              COALESCE(SUM(v.costo_compra),0) costo,
+              COALESCE(SUM({gan}),0) ganancia,
+              COALESCE(SUM(v.estado_pago='pagada'),0) n_cobrado,
+              COALESCE(SUM(CASE WHEN v.estado_pago='pagada' THEN v.precio_venta END),0) cobrado,
+              COALESCE(SUM(CASE WHEN v.estado_pago='pagada' THEN {gan} END),0) gan_cobrada,
+              COALESCE(SUM(v.estado_pago='pendiente'),0) n_pend,
+              COALESCE(SUM(CASE WHEN v.estado_pago='pendiente' THEN v.precio_venta END),0) por_cobrar,
+              COALESCE(SUM(CASE WHEN v.estado_pago='pendiente' THEN {gan} END),0) gan_pend
+            FROM ventas v WHERE {where}""", par).fetchone()
+        por_plat = conn.execute(f"""
+            SELECT COALESCE(p.nombre,'(plataforma eliminada)') nombre, COUNT(*) cantidad,
+                   COALESCE(SUM(v.precio_venta),0) total, COALESCE(SUM({gan}),0) ganancia,
+                   COALESCE(SUM(CASE WHEN v.estado_pago='pendiente' THEN v.precio_venta END),0) por_cobrar
+            FROM ventas v LEFT JOIN plataformas p ON p.id=v.plataforma_id
+            WHERE {where} GROUP BY COALESCE(v.plataforma_id,-1)
+            ORDER BY total DESC""", par).fetchall()
+        por_dia = conn.execute(f"""
+            SELECT substr(v.fecha_registro,1,10) dia, COUNT(*) cantidad,
+                   COALESCE(SUM(v.precio_venta),0) total, COALESCE(SUM({gan}),0) ganancia
+            FROM ventas v WHERE {where} GROUP BY dia ORDER BY dia DESC""", par).fetchall()
+        detalle = conn.execute(f"""
+            SELECT v.id, v.numero_factura, v.fecha_registro, v.cliente,
+                   COALESCE(p.nombre,'(eliminada)') plataforma, pr.nombre distribuidor,
+                   v.precio_venta, COALESCE(v.costo_compra,0) costo,
+                   {gan} ganancia, v.estado_pago
+            FROM ventas v LEFT JOIN plataformas p ON p.id=v.plataforma_id
+            LEFT JOIN proveedores pr ON pr.id=v.proveedor_id
+            WHERE {where} ORDER BY v.fecha_registro DESC, v.id DESC""", par).fetchall()
+        conn.close()
+        return {"resumen": dict(r), "por_plataforma": [dict(x) for x in por_plat],
+                "por_dia": [dict(x) for x in por_dia], "detalle": [dict(x) for x in detalle]}
 
     def get_deudas(self):
         conn = self.get_conn()

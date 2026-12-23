@@ -59,7 +59,8 @@ class ClientePicker(ctk.CTkFrame):
         self._silent = False
 
         self.var = tk.StringVar()
-        self.entry = entry_field(self, placeholder=placeholder, textvariable=self.var)
+        self.entry = entry_field(self, placeholder=placeholder, textvariable=self.var,
+                                 height=40, corner_radius=10, font=_f(13))
         self.entry.pack(fill="x")
         self.lista = ctk.CTkFrame(self, fg_color=COLORS["bg_sidebar"], corner_radius=8,
                                   border_width=1, border_color=COLORS["border"])

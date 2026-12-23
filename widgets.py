@@ -230,6 +230,12 @@ def build_treeview(parent, columns, heights=None, col_anchors=None):
         tree.column(col, anchor=anchor)
         tree.heading(col, anchor="center")
 
+    # Franjas alternas (zebra striping) — disponibles para cualquier vista
+    # que use build_treeview; cada vista solo necesita pasar
+    # tags=("evenrow",) o tags=("oddrow",) al insertar cada fila.
+    tree.tag_configure("evenrow", background=COLORS["bg_card"])
+    tree.tag_configure("oddrow", background="#1a3348")
+
     vsb = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
     tree.configure(yscrollcommand=vsb.set)
     vsb.pack(side="right", fill="y")
